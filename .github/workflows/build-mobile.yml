@@ -1,0 +1,105 @@
+name: Build mobile artifacts
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  android:
+    name: Android APK
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Accept SDK licenses and install NDK
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
+
+      - name: Build dependencies (OpenSSL, Lua) for arm64-android
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build cmake nasm
+          git clone --depth 1 https://github.com/Microsoft/vcpkg.git "$RUNNER_TEMP/vcpkg"
+          "$RUNNER_TEMP/vcpkg/bootstrap-vcpkg.sh" -disableMetrics
+          "$RUNNER_TEMP/vcpkg/vcpkg" install openssl lua --triplet arm64-android
+
+      - name: Assemble debug APK
+        working-directory: android
+        run: |
+          ./gradlew --no-daemon :app:assembleDebug \
+            -PzephyrAndroidDeps="$RUNNER_TEMP/vcpkg/installed/arm64-android"
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: zephyr-android-debug
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+
+  ios:
+    name: iOS IPA
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check signing secrets
+        id: signing
+        env:
+          IOS_DEVELOPMENT_TEAM: ${{ secrets.IOS_DEVELOPMENT_TEAM }}
+          IOS_BUILD_CERTIFICATE_P12: ${{ secrets.IOS_BUILD_CERTIFICATE_P12 }}
+          IOS_BUILD_CERTIFICATE_PASSWORD: ${{ secrets.IOS_BUILD_CERTIFICATE_PASSWORD }}
+          IOS_PROVISIONING_PROFILE: ${{ secrets.IOS_PROVISIONING_PROFILE }}
+        run: |
+          if [ -z "$IOS_DEVELOPMENT_TEAM" ] || [ -z "$IOS_BUILD_CERTIFICATE_P12" ] || \
+             [ -z "$IOS_BUILD_CERTIFICATE_PASSWORD" ] || [ -z "$IOS_PROVISIONING_PROFILE" ]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::iOS signing secrets are not configured; the IPA job is skipped. Add IOS_DEVELOPMENT_TEAM, IOS_BUILD_CERTIFICATE_P12, IOS_BUILD_CERTIFICATE_PASSWORD and IOS_PROVISIONING_PROFILE to build an .ipa."
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install signing certificate and profile
+        if: steps.signing.outputs.configured == 'true'
+        env:
+          IOS_BUILD_CERTIFICATE_P12: ${{ secrets.IOS_BUILD_CERTIFICATE_P12 }}
+          IOS_BUILD_CERTIFICATE_PASSWORD: ${{ secrets.IOS_BUILD_CERTIFICATE_PASSWORD }}
+          IOS_PROVISIONING_PROFILE: ${{ secrets.IOS_PROVISIONING_PROFILE }}
+        run: |
+          KEYCHAIN="$RUNNER_TEMP/build.keychain"
+          security create-keychain -p "" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "" "$KEYCHAIN"
+          echo "$IOS_BUILD_CERTIFICATE_P12" | base64 --decode > "$RUNNER_TEMP/build.p12"
+          security import "$RUNNER_TEMP/build.p12" -k "$KEYCHAIN" -P "$IOS_BUILD_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "" "$KEYCHAIN"
+          security list-keychains -d user -s "$KEYCHAIN"
+          mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
+          echo "$IOS_PROVISIONING_PROFILE" | base64 --decode > "$HOME/Library/MobileDevice/Provisioning Profiles/build.mobileprovision"
+
+      - name: Build the IPA
+        if: steps.signing.outputs.configured == 'true'
+        working-directory: ios
+        run: |
+          xcodebuild -project Zephyr.xcodeproj -scheme Zephyr -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/Zephyr.xcarchive" \
+            DEVELOPMENT_TEAM="${{ secrets.IOS_DEVELOPMENT_TEAM }}" archive
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/Zephyr.xcarchive" \
+            -exportPath "$RUNNER_TEMP/ipa" -exportOptionsPlist ExportOptions.plist
+
+      - name: Upload IPA
+        if: steps.signing.outputs.configured == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: zephyr-ios-release
+          path: ${{ runner.temp }}/ipa/*.ipa
+          if-no-files-found: error

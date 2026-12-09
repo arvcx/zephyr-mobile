@@ -64,3 +64,9 @@ bots.json
 xcuserdata/
 *.xcresult
 
+
+# iOS
+ios/build/
+ios/DerivedData/
+ios/*.xcworkspace/xcuserdata/
+

@@ -1,6 +1,7 @@
-cmake_minimum_required(VERSION 3.22)
+﻿cmake_minimum_required(VERSION 3.22)
 project(zephyr_engine_android_probe LANGUAGES C CXX)
-get_filename_component(ZEPHYR_ROOT "${CMAKE_CURRENT_LIST_DIR}/../.." ABSOLUTE)
+get_filename_component(ZEPHYR_ROOT "${CMAKE_CURRENT_LIST_DIR}/../../desktop" ABSOLUTE)
+get_filename_component(ZEPHYR_THIRD_PARTY "${ZEPHYR_ROOT}/../third_party" ABSOLUTE)
 set(CMAKE_CXX_VISIBILITY_PRESET hidden)
 set(CMAKE_C_VISIBILITY_PRESET hidden)
 set(CMAKE_VISIBILITY_INLINES_HIDDEN ON)
@@ -21,8 +22,8 @@ target_compile_features(zephyr_login_objects PUBLIC cxx_std_20)
 set_target_properties(zephyr_login_objects PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(zephyr_login_objects PRIVATE
     "${ZEPHYR_ROOT}/src"
-    "${ZEPHYR_ROOT}/third_party/enet/include"
-    "${ZEPHYR_ROOT}/third_party/imgui"
+    "${ZEPHYR_THIRD_PARTY}/enet/include"
+    "${ZEPHYR_THIRD_PARTY}/imgui"
     "${ZEPHYR_DEPENDENCY_INCLUDES}"
 )
 file(GLOB BOT_SOURCES CONFIGURE_DEPENDS
@@ -41,8 +42,8 @@ add_library(zephyr_game_objects OBJECT ${BOT_SOURCES})
 target_compile_features(zephyr_game_objects PUBLIC cxx_std_20)
 target_include_directories(zephyr_game_objects PRIVATE
     "${ZEPHYR_ROOT}/src"
-    "${ZEPHYR_ROOT}/third_party/enet/include"
-    "${ZEPHYR_ROOT}/third_party/imgui"
+    "${ZEPHYR_THIRD_PARTY}/enet/include"
+    "${ZEPHYR_THIRD_PARTY}/imgui"
     "${ZEPHYR_DEPENDENCY_INCLUDES}")
 
 # Real login link probe, separate from the APK until every dependency is available.
@@ -68,7 +69,7 @@ target_compile_definitions(zephyr_license PRIVATE NDEBUG)
 set_target_properties(zephyr_license PROPERTIES POSITION_INDEPENDENT_CODE ON)
 add_executable(license_url_tests EXCLUDE_FROM_ALL license_url_tests.cpp)
 target_compile_features(license_url_tests PRIVATE cxx_std_20)
-add_executable(tls_socket_tests EXCLUDE_FROM_ALL "${ZEPHYR_ROOT}/android/app/src/main/cpp/tls_socket_tests.cpp")
+add_executable(tls_socket_tests EXCLUDE_FROM_ALL "${CMAKE_CURRENT_LIST_DIR}/../app/src/main/cpp/tls_socket_tests.cpp")
 target_include_directories(tls_socket_tests PRIVATE "${ZEPHYR_ROOT}/src" "${OPENSSL_ANDROID_ROOT}/include")
 target_compile_features(tls_socket_tests PRIVATE cxx_std_20)
 target_link_libraries(tls_socket_tests PRIVATE zephyr_network)
@@ -81,7 +82,7 @@ add_executable(login_link_probe login_link_probe.cpp $<TARGET_OBJECTS:zephyr_log
     "${ZEPHYR_ROOT}/src/Bot/Bot.cpp"
     "${ZEPHYR_ROOT}/src/Game/Players/Player.cpp"
     "${ZEPHYR_ROOT}/src/Core/Update.cpp")
-target_include_directories(login_link_probe PRIVATE "${ZEPHYR_ROOT}/src" "${ZEPHYR_ROOT}/third_party/enet/include" "${ZEPHYR_ROOT}/third_party/imgui" "${ZEPHYR_DEPENDENCY_INCLUDES}")
+target_include_directories(login_link_probe PRIVATE "${ZEPHYR_ROOT}/src" "${ZEPHYR_THIRD_PARTY}/enet/include" "${ZEPHYR_THIRD_PARTY}/imgui" "${ZEPHYR_DEPENDENCY_INCLUDES}")
 target_compile_features(login_link_probe PRIVATE cxx_std_20)
 target_link_libraries(login_link_probe PRIVATE zephyr_network)
 target_link_options(login_link_probe PRIVATE -Wl,--gc-sections)
@@ -91,12 +92,12 @@ add_library(zephyr_game_probe STATIC EXCLUDE_FROM_ALL ${BOT_SOURCES})
 target_compile_features(zephyr_game_probe PRIVATE cxx_std_20)
 set_target_properties(zephyr_game_probe PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(zephyr_game_probe PRIVATE "${ZEPHYR_ROOT}/src"
-    "${ZEPHYR_ROOT}/third_party/enet/include" "${ZEPHYR_ROOT}/third_party/imgui"
+    "${ZEPHYR_THIRD_PARTY}/enet/include" "${ZEPHYR_THIRD_PARTY}/imgui"
     "${ZEPHYR_DEPENDENCY_INCLUDES}")
 add_executable(bot_link_probe EXCLUDE_FROM_ALL bot_link_probe.cpp bot_probe_storage.cpp "${ZEPHYR_ROOT}/src/Core/Update.cpp")
 target_compile_features(bot_link_probe PRIVATE cxx_std_20)
 target_include_directories(bot_link_probe PRIVATE "${ZEPHYR_ROOT}/src"
-    "${ZEPHYR_ROOT}/third_party/enet/include" "${ZEPHYR_ROOT}/third_party/imgui"
+    "${ZEPHYR_THIRD_PARTY}/enet/include" "${ZEPHYR_THIRD_PARTY}/imgui"
     "${ZEPHYR_DEPENDENCY_INCLUDES}")
 target_link_libraries(bot_link_probe PRIVATE zephyr_game_probe zephyr_license zephyr_network)
 target_link_options(bot_link_probe PRIVATE -Wl,--gc-sections -Wl,--no-undefined)
@@ -116,7 +117,7 @@ else()
     target_compile_definitions(zephyr_login_bridge PRIVATE ZEPHYR_HEADLESS_LOGIN_PROBE=1)
     target_link_libraries(zephyr_login_bridge PRIVATE zephyr_license zephyr_network)
 endif()
-target_include_directories(zephyr_login_bridge PRIVATE "${ZEPHYR_ROOT}/src" "${ZEPHYR_ROOT}/third_party/enet/include" "${ZEPHYR_ROOT}/third_party/imgui" "${ZEPHYR_DEPENDENCY_INCLUDES}")
+target_include_directories(zephyr_login_bridge PRIVATE "${ZEPHYR_ROOT}/src" "${ZEPHYR_THIRD_PARTY}/enet/include" "${ZEPHYR_THIRD_PARTY}/imgui" "${ZEPHYR_DEPENDENCY_INCLUDES}")
 target_compile_features(zephyr_login_bridge PRIVATE cxx_std_20)
 target_link_options(zephyr_login_bridge PRIVATE -Wl,--gc-sections -Wl,--no-undefined)
 endif()
@@ -127,7 +128,8 @@ add_executable(full_bot_session_probe EXCLUDE_FROM_ALL
     "${ZEPHYR_ROOT}/src/Core/Update.cpp")
 target_compile_features(full_bot_session_probe PRIVATE cxx_std_20)
 target_include_directories(full_bot_session_probe PRIVATE "${ZEPHYR_ROOT}/src"
-    "${ZEPHYR_ROOT}/third_party/enet/include" "${ZEPHYR_ROOT}/third_party/imgui"
+    "${ZEPHYR_THIRD_PARTY}/enet/include" "${ZEPHYR_THIRD_PARTY}/imgui"
     "${ZEPHYR_DEPENDENCY_INCLUDES}")
 target_link_libraries(full_bot_session_probe PRIVATE zephyr_game_probe zephyr_license zephyr_network)
 target_link_options(full_bot_session_probe PRIVATE -Wl,--gc-sections -Wl,--no-undefined)
+

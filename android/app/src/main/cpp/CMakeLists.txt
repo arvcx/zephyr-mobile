@@ -1,6 +1,7 @@
 cmake_minimum_required(VERSION 3.22)
 project(zephyr_android LANGUAGES C CXX)
-set(ZEPHYR_ROOT "${CMAKE_CURRENT_LIST_DIR}/../../../../..")
+set(ZEPHYR_ROOT "${CMAKE_CURRENT_LIST_DIR}/../../../../../desktop")
+set(ZEPHYR_THIRD_PARTY "${CMAKE_CURRENT_LIST_DIR}/../../../../../third_party")
 add_library(zephyr_protocol STATIC
     "${ZEPHYR_ROOT}/src/Core/Error.cpp"
     "${ZEPHYR_ROOT}/src/Core/Encoding.cpp"
@@ -16,15 +17,15 @@ set_target_properties(zephyr_protocol PROPERTIES POSITION_INDEPENDENT_CODE ON)
 if(ANDROID)
     target_link_libraries(zephyr_protocol PUBLIC z)
     add_library(zephyr_enet STATIC
-        "${ZEPHYR_ROOT}/third_party/enet/callbacks.c"
-        "${ZEPHYR_ROOT}/third_party/enet/compress.c"
-        "${ZEPHYR_ROOT}/third_party/enet/host.c"
-        "${ZEPHYR_ROOT}/third_party/enet/list.c"
-        "${ZEPHYR_ROOT}/third_party/enet/packet.c"
-        "${ZEPHYR_ROOT}/third_party/enet/peer.c"
-        "${ZEPHYR_ROOT}/third_party/enet/protocol.c"
-        "${ZEPHYR_ROOT}/third_party/enet/unix.c")
-    target_include_directories(zephyr_enet PUBLIC "${ZEPHYR_ROOT}/third_party/enet/include")
+        "${ZEPHYR_THIRD_PARTY}/enet/callbacks.c"
+        "${ZEPHYR_THIRD_PARTY}/enet/compress.c"
+        "${ZEPHYR_THIRD_PARTY}/enet/host.c"
+        "${ZEPHYR_THIRD_PARTY}/enet/list.c"
+        "${ZEPHYR_THIRD_PARTY}/enet/packet.c"
+        "${ZEPHYR_THIRD_PARTY}/enet/peer.c"
+        "${ZEPHYR_THIRD_PARTY}/enet/protocol.c"
+        "${ZEPHYR_THIRD_PARTY}/enet/unix.c")
+    target_include_directories(zephyr_enet PUBLIC "${ZEPHYR_THIRD_PARTY}/enet/include")
     target_compile_definitions(zephyr_enet PRIVATE HAS_FCNTL=1 HAS_POLL=1 HAS_GETADDRINFO=1 HAS_GETNAMEINFO=1 HAS_INET_PTON=1 HAS_INET_NTOP=1 HAS_MSGHDR_FLAGS=1 HAS_SOCKLEN_T=1)
     set_target_properties(zephyr_enet PROPERTIES POSITION_INDEPENDENT_CODE ON)
     add_library(zephyr_network STATIC NetworkUtilsAndroid.cpp
@@ -43,7 +44,7 @@ if(ANDROID)
     add_library(zephyr_mobile SHARED native_bridge.cpp)
     target_link_libraries(zephyr_mobile PRIVATE zephyr_network)
     if(ZEPHYR_ENABLE_HEADLESS_LOGIN_PROBE)
-        add_subdirectory("${ZEPHYR_ROOT}/android/engine" "${CMAKE_CURRENT_BINARY_DIR}/login_engine")
+        add_subdirectory("${CMAKE_CURRENT_LIST_DIR}/../../../../engine" "${CMAKE_CURRENT_BINARY_DIR}/login_engine")
     endif()
 else()
     find_package(ZLIB REQUIRED)
