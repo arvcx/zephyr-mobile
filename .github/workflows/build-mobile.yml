@@ -19,25 +19,22 @@ jobs:
           java-version: '17'
 
       - uses: android-actions/setup-android@v3
+        with:
+          packages: ''
+          accept-android-sdk-licenses: true
 
-      - name: Accept SDK licenses and install NDK
+      - name: Install SDK packages
         run: |
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
-
-      - name: Build dependencies (OpenSSL, Lua) for arm64-android
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y ninja-build cmake nasm
-          git clone --depth 1 https://github.com/Microsoft/vcpkg.git "$RUNNER_TEMP/vcpkg"
-          "$RUNNER_TEMP/vcpkg/bootstrap-vcpkg.sh" -disableMetrics
-          "$RUNNER_TEMP/vcpkg/vcpkg" install openssl lua --triplet arm64-android
+          sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
 
       - name: Assemble debug APK
         working-directory: android
         run: |
-          ./gradlew --no-daemon :app:assembleDebug \
-            -PzephyrAndroidDeps="$RUNNER_TEMP/vcpkg/installed/arm64-android"
+          # Plain build: protocol self-check only. The full bot engine lives
+          # behind -PzephyrLoginProbe/-PzephyrFullBotProbe and needs an
+          # Android OpenSSL/Lua tree, which is a local/nightly job, not this
+          # one; see ANDROID-PORT.md.
+          ./gradlew --no-daemon :app:assembleDebug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
