@@ -1,5 +1,5 @@
 import Foundation
-import Crypto
+import CryptoKit
 import Security
 
 /// App-private, Keychain-backed vault for the iOS front end. Mirrors
@@ -90,19 +90,17 @@ final class VaultStore {
 
     private func loadKey() throws -> SymmetricKey {
         if let existing = readKey() { return existing }
-        var status = SecItemCopyMatching(keyQuery() as CFDictionary, &nil)
-        // errSecSuccess with no data means a corrupt record; treat as unavailable.
-        guard status == errSecItemNotFound else { throw VaultError.keyUnavailable }
         let key = SymmetricKey(size: .bits256)
         let keyData = key.withUnsafeBytes { Data($0) }
         var add = keyQuery()
         add[kSecValueData as String] = keyData
-        status = SecItemAdd(add as CFDictionary, nil)
-        guard status == errSecSuccess else {
-            if status == errSecDuplicateItem, let existing = readKey() { return existing }
+        switch SecItemAdd(add as CFDictionary, nil) {
+        case errSecSuccess: return key
+        case errSecDuplicateItem:
+            if let existing = readKey() { return existing }
             throw VaultError.keyUnavailable
+        default: throw VaultError.keyUnavailable
         }
-        return key
     }
 
     // MARK: - Load / save
@@ -114,31 +112,30 @@ final class VaultStore {
         guard data.count > magic.count + nonceLength + tagLength,
               Array(data.prefix(magic.count)) == magic else { throw VaultError.corrupt }
         let nonceBytes = data.subdata(in: magic.count..<(magic.count + nonceLength))
-        let sealed = data.subdata(in: (magic.count + nonceLength)..<data.count)
+        let rest = data.subdata(in: (magic.count + nonceLength)..<data.count)
         let key = try loadKey()
         let plain: Data
         do {
             let box = try AES.GCM.SealedBox(nonce: AES.GCM.Nonce(data: nonceBytes),
-                                            ciphertext: sealed.dropLast(tagLength),
-                                            tag: AES.GCM.Tag(sealed.suffix(tagLength)))
+                                            ciphertext: rest.dropLast(tagLength),
+                                            tag: AES.GCM.Tag(rest.suffix(tagLength)))
             plain = try AES.GCM.open(box, using: key)
         } catch { throw VaultError.corrupt }
-        let decoder = JSONDecoder()
-        guard let decoded = try? decoder.decode(VaultData.self, from: plain) else { throw VaultError.corrupt }
+        guard let decoded = try? JSONDecoder().decode(VaultData.self, from: plain) else {
+            throw VaultError.corrupt
+        }
         try VaultStore.validate(decoded)
         return decoded
     }
 
     func save(_ data: VaultData) throws {
         try VaultStore.validate(data)
-        let encoder = JSONEncoder()
-        let plain = try encoder.encode(data)
+        let plain = try JSONEncoder().encode(data)
         guard plain.count <= 1024 * 1024 - 32 else { throw VaultError.tooLarge }
         let key = try loadKey()
         let sealed = try AES.GCM.seal(plain, using: key)
         var output = Data(magic)
-        output.append(sealed.nonce)
-        output.append(sealed.ciphertext + sealed.tag)
+        output.append(sealed.combined) // nonce || ciphertext || tag
         try output.write(to: fileURL, options: [.atomic, .completeProtection])
     }
 
