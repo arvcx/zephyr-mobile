@@ -114,9 +114,10 @@ final class VaultStore {
         let key = try loadKey()
         let plain: Data
         do {
-            let box = try AES.GCM.SealedBox(nonce: AES.GCM.Nonce(data: nonceBytes),
-                                            ciphertext: rest.dropLast(tagLength),
-                                            tag: SymmetricKey(data: Data(rest.suffix(tagLength))))
+            let nonce = try AES.GCM.Nonce(data: nonceBytes)
+            let ciphertext = Data(rest.dropLast(tagLength))
+            let tag = Data(rest.suffix(tagLength))
+            let box = AES.GCM.SealedBox(nonce: nonce, ciphertext: ciphertext, tag: tag)
             plain = try AES.GCM.open(box, using: key)
         } catch { throw VaultError.corrupt }
         guard let decoded = try? JSONDecoder().decode(VaultData.self, from: plain) else {
