@@ -10,8 +10,6 @@ targets:
     platform: iOS
     sources:
       - Sources
-    info:
-      plistPath: Resources/Info.plist
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.arvcx.zephyr
@@ -19,9 +17,9 @@ targets:
         CURRENT_PROJECT_VERSION: "1"
         TARGETED_DEVICE_FAMILY: "1,2"
         CODE_SIGN_STYLE: Automatic
-        GENERATE_INFOPLIST_FILE: NO
+        GENERATE_INFOPLIST_FILE: false
         INFOPLIST_FILE: Resources/Info.plist
         LD_RUNPATH_SEARCH_PATHS:
           - $(inherited)
-          - @executable_path/Frameworks
+          - "@executable_path/Frameworks"
         SWIFT_VERSION: "5.0"
