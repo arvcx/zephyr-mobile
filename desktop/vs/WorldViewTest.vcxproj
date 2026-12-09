@@ -1,0 +1,78 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<!-- Throwaway diagnostic host: renders one world with the app's own renderer.
+     Standalone on purpose: it is not in Zephyr.sln and it is not wired into
+     any other project, so nothing about the shipped app depends on it.
+
+     Build directly:
+       MSBuild.exe vs\WorldViewTest.vcxproj /p:Configuration=Debug /p:Platform=x64 -->
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'" Label="Configuration">
+    <ConfigurationType>Application</ConfigurationType>
+    <UseDebugLibraries>true</UseDebugLibraries>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'" Label="Configuration">
+    <ConfigurationType>Application</ConfigurationType>
+    <UseDebugLibraries>false</UseDebugLibraries>
+  </PropertyGroup><PropertyGroup Condition="'$(Configuration)|$(Platform)'=='ReleaseXollvm|x64'" Label="Configuration">
+    <ConfigurationType>Application</ConfigurationType>
+    <UseDebugLibraries>false</UseDebugLibraries>
+  </PropertyGroup>
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|x64"><Configuration>Debug</Configuration><Platform>x64</Platform></ProjectConfiguration>
+    <ProjectConfiguration Include="Release|x64"><Configuration>Release</Configuration><Platform>x64</Platform></ProjectConfiguration><ProjectConfiguration Include="ReleaseXollvm|x64"><Configuration>ReleaseXollvm</Configuration><Platform>x64</Platform></ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <ProjectGuid>{6F1B2A44-9C3E-4E20-9A77-0B71C4E7A101}</ProjectGuid>
+    <Keyword>Win32Proj</Keyword>
+    <ProjectName>WorldViewTest</ProjectName>
+    <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <PropertyGroup>
+    <ZephyrRoot Condition="'$(ZephyrRoot)'==''">$([MSBuild]::GetDirectoryNameOfFileAbove($(MSBuildThisFileDirectory), Zephyr.sln))\</ZephyrRoot>
+  </PropertyGroup>
+  <PropertyGroup>
+    <OutDir>$(ZephyrRoot)build-vs\$(Platform)\$(Configuration)\</OutDir>
+    <IntDir>$(ZephyrRoot)build-vs\obj\$(ProjectName)\$(Platform)\$(Configuration)\</IntDir>
+    <TargetName>WorldViewTest</TargetName>
+  </PropertyGroup>
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <!-- The imgui backends and WebView2 headers are already on the include
+           path through Directory.Build.props / ZephyrUI.vcxproj's own defines. -->
+    </ClCompile>
+    <!-- The embedded tile atlases, so this viewer can prove the resource path
+         with no .rttex files anywhere on disk. Same resource include path as
+         vs\Zephyr.vcxproj: the RCDATA paths in the .rc are relative to assets/. -->
+    <ResourceCompile>
+      <AdditionalIncludeDirectories>$(ZephyrRoot)assets;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ResourceCompile>
+    <Link>
+      <!-- Same link inputs as vs\Zephyr.vcxproj: the two app libraries, the two
+           vendored ones, the vcpkg static libs and the system libraries. -->
+      <SubSystem>Windows</SubSystem>
+      <EntryPointSymbol>mainCRTStartup</EntryPointSymbol>
+      <AdditionalLibraryDirectories>$(OutDir);$(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+      <AdditionalDependencies Condition="'$(Configuration)'=='Debug'">$(OutDir)ZephyrUI.lib;$(OutDir)ZephyrEngine.lib;$(OutDir)imgui.lib;$(OutDir)glfw3.lib;$(ZephyrRoot)third_party\WebView2\lib\x64\WebView2LoaderStatic.lib;$(VcpkgInstalledDir)\$(VcpkgTriplet)\debug\lib\lua.lib;$(VcpkgInstalledDir)\$(VcpkgTriplet)\debug\lib\libssl.lib;$(VcpkgInstalledDir)\$(VcpkgTriplet)\debug\lib\libcrypto.lib;$(VcpkgInstalledDir)\$(VcpkgTriplet)\debug\lib\zsd.lib;d3d11.lib;dxgi.lib;gdi32.lib;user32.lib;ws2_32.lib;winmm.lib;advapi32.lib;crypt32.lib;shell32.lib;ole32.lib;psapi.lib;shlwapi.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies Condition="'$(Configuration)'!='Debug'">$(OutDir)ZephyrUI.lib;$(OutDir)ZephyrEngine.lib;$(OutDir)imgui.lib;$(OutDir)glfw3.lib;$(ZephyrRoot)third_party\WebView2\lib\x64\WebView2LoaderStatic.lib;$(VcpkgInstalledDir)\$(VcpkgTriplet)\lib\lua.lib;$(VcpkgInstalledDir)\$(VcpkgTriplet)\lib\libssl.lib;$(VcpkgInstalledDir)\$(VcpkgTriplet)\lib\libcrypto.lib;$(VcpkgInstalledDir)\$(VcpkgTriplet)\lib\zs.lib;d3d11.lib;dxgi.lib;gdi32.lib;user32.lib;ws2_32.lib;winmm.lib;advapi32.lib;crypt32.lib;shell32.lib;ole32.lib;psapi.lib;shlwapi.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalLibraryDirectories Condition="'$(Configuration)'=='Debug'">$(VcpkgInstalledDir)\$(VcpkgTriplet)\debug\lib;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+      <AdditionalLibraryDirectories Condition="'$(Configuration)'!='Debug'">$(VcpkgInstalledDir)\$(VcpkgTriplet)\lib;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+    </Link>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <ClCompile Include="$(ZephyrRoot)tools\worldview\main.cpp" />
+  </ItemGroup>
+  <ItemGroup>
+    <ResourceCompile Include="ZephyrAtlases.rc" />
+  </ItemGroup>
+  <!-- Referenced only for ordering and for their output directories; the libs
+       themselves are named explicitly above. -->
+  <ItemGroup>
+    <ProjectReference Include="ZephyrEngine.vcxproj"><Project>{1537DCD5-6F6A-416B-88C7-C159827D76C4}</Project><ReferenceOutputAssembly>false</ReferenceOutputAssembly></ProjectReference>
+    <ProjectReference Include="ZephyrUI.vcxproj"><Project>{F9E5D3D1-2E1E-4F64-85DA-83BCE05DA8B5}</Project><ReferenceOutputAssembly>false</ReferenceOutputAssembly></ProjectReference>
+    <ProjectReference Include="GLFW.vcxproj"><Project>{A0733DA0-6E15-4D5C-BBAD-FD4B526F8BD4}</Project><ReferenceOutputAssembly>false</ReferenceOutputAssembly></ProjectReference>
+    <ProjectReference Include="ImGui.vcxproj"><Project>{28B71179-D13F-4B1F-8B14-92DD044A3D9A}</Project><ReferenceOutputAssembly>false</ReferenceOutputAssembly></ProjectReference>
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+</Project>

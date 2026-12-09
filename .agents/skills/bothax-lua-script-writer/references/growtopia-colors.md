@@ -1,0 +1,32 @@
+# Growtopia Color Codes
+
+Reference format: `code,name,rgb`
+
+Kode,Nama Warna,Kode RGB
+`0,Default,"255,255,255"
+`1,Light cyan,"173,244,255"
+`2,Green,"73,252,0"
+`3,Light blue,"191,218,255"
+`4,Crazy red,"255,39,29"
+`5,Pinky purple,"235,183,255"
+`6,Brown,"255,202,111"
+`7,Light gray,"230,230,230"
+`8,Crazy orange,"255,148,69"
+`9,Yellow,"255,238,125"
+`!,Bright cyan,"209,255,249"
+`@,Bright red/pink,"255,205,201"
+`#,Bright purple,"255,143,243"
+`$,Pale yellow,"255,252,197"
+`^,Light green,"181,255,151"
+`&,Very pale pink,"254,235,255"
+`w,White,"255,255,255"
+`o,Dreamsicle,"252,230,186"
+`p,Pink,"255,223,241"
+`b,Black,"0,0,0"
+`q,Dark blue,"12,96,164"
+`e,Medium blue,"25,185,255"
+`r,Pale green,"111,211,87"
+`t,Medium green,"47,131,13"
+`a,Dark grey,"81,81,81"
+`s,Med grey,"158,158,158"
+`c,Vibrant cyan,"80,255,255"

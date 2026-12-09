@@ -1,0 +1,76 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Builds tests/UITests.cpp as a runnable exe under the VS toolchain.
+
+  Same reason vs\GameTests.vcxproj exists: vs\ZephyrTests.vcxproj is
+  ConfigurationType=Utility and builds nothing, and the CMake tree cannot be
+  configured here (the cmake/ module directory is absent), so without this the
+  UI suite cannot be run on this machine at all. It links ZephyrUI as well as
+  ZephyrEngine, which is the whole difference from the other two runners.
+
+  Usage:
+    MSBuild.exe vs\UITests.vcxproj /p:Configuration=Debug /p:Platform=x64
+    .\build-vs\x64\Debug\UITests.exe [filter]
+-->
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'" Label="Configuration">
+    <ConfigurationType>Application</ConfigurationType>
+    <UseDebugLibraries>true</UseDebugLibraries>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'" Label="Configuration">
+    <ConfigurationType>Application</ConfigurationType>
+    <UseDebugLibraries>false</UseDebugLibraries>
+  </PropertyGroup><PropertyGroup Condition="'$(Configuration)|$(Platform)'=='ReleaseXollvm|x64'" Label="Configuration">
+    <ConfigurationType>Application</ConfigurationType>
+    <UseDebugLibraries>false</UseDebugLibraries>
+  </PropertyGroup>
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|x64"><Configuration>Debug</Configuration><Platform>x64</Platform></ProjectConfiguration>
+    <ProjectConfiguration Include="Release|x64"><Configuration>Release</Configuration><Platform>x64</Platform></ProjectConfiguration><ProjectConfiguration Include="ReleaseXollvm|x64"><Configuration>ReleaseXollvm</Configuration><Platform>x64</Platform></ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <ProjectGuid>{C0FFEE11-7777-8888-9999-AAAABBBBCCCC}</ProjectGuid>
+    <Keyword>Win32Proj</Keyword>
+    <ProjectName>UITests</ProjectName>
+    <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <PropertyGroup>
+    <ZephyrRoot Condition="'$(ZephyrRoot)'==''">$([MSBuild]::GetDirectoryNameOfFileAbove($(MSBuildThisFileDirectory), Zephyr.sln))\</ZephyrRoot>
+    <OutDir>$(ZephyrRoot)build-vs\$(Platform)\$(Configuration)\</OutDir>
+    <IntDir>$(ZephyrRoot)build-vs\obj\$(ProjectName)\$(Platform)\$(Configuration)\</IntDir>
+    <!-- A trailing backslash inside a C++ string literal escapes the closing
+         quote, so ZEPHYR_SOURCE_DIR used to arrive with a quote glued to it and
+         every path built from it was wrong. Forward slashes are a valid Windows
+         path and cannot do that. Same property as vs\SmokeTests.vcxproj. -->
+    <ZephyrRootNoSlash>$(ZephyrRoot.TrimEnd('\').Replace('\','/'))</ZephyrRootNoSlash>
+  </PropertyGroup>
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <AdditionalOptions>/bigobj %(AdditionalOptions)</AdditionalOptions>
+      <AdditionalIncludeDirectories>$(ZephyrRoot)tests;$(ZephyrRoot)third_party\WebView2\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>ZEPHYR_SOURCE_DIR=&quot;$(ZephyrRootNoSlash)&quot;;ZEPHYR_HAVE_WEBVIEW2;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <Link>
+      <SubSystem>Console</SubSystem>
+      <AdditionalDependencies Condition="'$(Configuration)'=='Debug'">$(ZephyrRoot)build-vs\$(Platform)\$(Configuration)\ZephyrUI.lib;$(ZephyrRoot)build-vs\$(Platform)\$(Configuration)\ZephyrEngine.lib;$(ZephyrRoot)build-vs\$(Platform)\$(Configuration)\imgui.lib;$(ZephyrRoot)build-vs\$(Platform)\$(Configuration)\glfw3.lib;$(ZephyrRoot)third_party\WebView2\lib\x64\WebView2LoaderStatic.lib;$(VcpkgInstalledDir)\$(VcpkgTriplet)\debug\lib\lua.lib;$(VcpkgInstalledDir)\$(VcpkgTriplet)\debug\lib\libssl.lib;$(VcpkgInstalledDir)\$(VcpkgTriplet)\debug\lib\libcrypto.lib;$(VcpkgInstalledDir)\$(VcpkgTriplet)\debug\lib\zsd.lib;d3d11.lib;dxgi.lib;gdi32.lib;user32.lib;ws2_32.lib;winmm.lib;advapi32.lib;crypt32.lib;shell32.lib;ole32.lib;oleaut32.lib;shlwapi.lib;psapi.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies Condition="'$(Configuration)'!='Debug'">$(ZephyrRoot)build-vs\$(Platform)\$(Configuration)\ZephyrUI.lib;$(ZephyrRoot)build-vs\$(Platform)\$(Configuration)\ZephyrEngine.lib;$(ZephyrRoot)build-vs\$(Platform)\$(Configuration)\imgui.lib;$(ZephyrRoot)build-vs\$(Platform)\$(Configuration)\glfw3.lib;$(ZephyrRoot)third_party\WebView2\lib\x64\WebView2LoaderStatic.lib;$(VcpkgInstalledDir)\$(VcpkgTriplet)\lib\lua.lib;$(VcpkgInstalledDir)\$(VcpkgTriplet)\lib\libssl.lib;$(VcpkgInstalledDir)\$(VcpkgTriplet)\lib\libcrypto.lib;$(VcpkgInstalledDir)\$(VcpkgTriplet)\lib\zs.lib;d3d11.lib;dxgi.lib;gdi32.lib;user32.lib;ws2_32.lib;winmm.lib;advapi32.lib;crypt32.lib;shell32.lib;ole32.lib;oleaut32.lib;shlwapi.lib;psapi.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalLibraryDirectories Condition="'$(Configuration)'=='Debug'">$(VcpkgInstalledDir)\$(VcpkgTriplet)\debug\lib;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+      <AdditionalLibraryDirectories Condition="'$(Configuration)'!='Debug'">$(VcpkgInstalledDir)\$(VcpkgTriplet)\lib;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+    </Link>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <ClCompile Include="$(ZephyrRoot)tests\UITests.cpp" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="ZephyrUI.vcxproj"><Project>{F9E5D3D1-2E1E-4F64-85DA-83BCE05DA8B5}</Project><ReferenceOutputAssembly>false</ReferenceOutputAssembly></ProjectReference>
+    <ProjectReference Include="ZephyrEngine.vcxproj"><Project>{1537DCD5-6F6A-416B-88C7-C159827D76C4}</Project><ReferenceOutputAssembly>false</ReferenceOutputAssembly></ProjectReference>
+    <ProjectReference Include="ImGui.vcxproj"><Project>{28B71179-D13F-4B1F-8B14-92DD044A3D9A}</Project><ReferenceOutputAssembly>false</ReferenceOutputAssembly></ProjectReference>
+    <ProjectReference Include="GLFW.vcxproj"><Project>{A0733DA0-6E15-4D5C-BBAD-FD4B526F8BD4}</Project><ReferenceOutputAssembly>false</ReferenceOutputAssembly></ProjectReference>
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+</Project>
+
+
+

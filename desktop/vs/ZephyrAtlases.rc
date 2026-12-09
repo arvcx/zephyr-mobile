@@ -1,0 +1,41 @@
+// Tile atlases carried inside the executable.
+//
+// The shipped artifact is a single Zephyr.exe with no assets/ folder beside it,
+// so a machine with no Growtopia install and no network would otherwise draw
+// every tile as a flat id block. src/UI/Render/EmbeddedAtlases.cpp reads these by
+// name, so the casing here and there must match.
+//
+// Two projects compile this:
+//   * vs\Zephyr.vcxproj   -- indirectly, via `#include "ZephyrAtlases.rc"` in
+//                             Zephyr.rc, so the shipped app has the sprites.
+//   * vs\WorldViewTest.vcxproj -- directly, so the throwaway viewer can prove the
+//                             embedded path with no atlas files on disk.
+// No other project needs them. The paths below resolve against the repo's
+// assets/ directory, which both projects put on the resource include path
+// (ResourceCompile/AdditionalIncludeDirectories).
+//
+// The set is the eighteen pages the official host publishes today; 19 and above
+// are a real 404, so this is the complete set.
+ATLAS_TILES_PAGE1  RCDATA "atlas/tiles_page1.rttex"
+ATLAS_TILES_PAGE2  RCDATA "atlas/tiles_page2.rttex"
+ATLAS_TILES_PAGE3  RCDATA "atlas/tiles_page3.rttex"
+ATLAS_TILES_PAGE4  RCDATA "atlas/tiles_page4.rttex"
+ATLAS_TILES_PAGE5  RCDATA "atlas/tiles_page5.rttex"
+ATLAS_TILES_PAGE6  RCDATA "atlas/tiles_page6.rttex"
+ATLAS_TILES_PAGE7  RCDATA "atlas/tiles_page7.rttex"
+ATLAS_TILES_PAGE8  RCDATA "atlas/tiles_page8.rttex"
+ATLAS_TILES_PAGE9  RCDATA "atlas/tiles_page9.rttex"
+ATLAS_TILES_PAGE10 RCDATA "atlas/tiles_page10.rttex"
+ATLAS_TILES_PAGE11 RCDATA "atlas/tiles_page11.rttex"
+ATLAS_TILES_PAGE12 RCDATA "atlas/tiles_page12.rttex"
+ATLAS_TILES_PAGE13 RCDATA "atlas/tiles_page13.rttex"
+ATLAS_TILES_PAGE14 RCDATA "atlas/tiles_page14.rttex"
+ATLAS_TILES_PAGE15 RCDATA "atlas/tiles_page15.rttex"
+ATLAS_TILES_PAGE16 RCDATA "atlas/tiles_page16.rttex"
+ATLAS_TILES_PAGE17 RCDATA "atlas/tiles_page17.rttex"
+ATLAS_TILES_PAGE18 RCDATA "atlas/tiles_page18.rttex"
+ATLAS_SEED         RCDATA "atlas/seed.rttex"
+ATLAS_PLAYER_HEAD     RCDATA "atlas/player_head.rttex"
+ATLAS_PLAYER_FACE     RCDATA "atlas/player_face.rttex"
+ATLAS_PLAYER_ARM      RCDATA "atlas/player_arm.rttex"
+ATLAS_PLAYER_PUNCHARM RCDATA "atlas/player_puncharm.rttex"

@@ -1,0 +1,58 @@
+// Windows resources for Zephyr.
+#include <winver.h>
+#include "../src/Core/Version.hpp"
+
+#define ZEPHYR_VERSION_TUPLE ZEPHYR_VERSION_MAJOR,ZEPHYR_VERSION_MINOR,ZEPHYR_VERSION_PATCH,0
+
+VS_VERSION_INFO VERSIONINFO
+ FILEVERSION ZEPHYR_VERSION_TUPLE
+ PRODUCTVERSION ZEPHYR_VERSION_TUPLE
+ FILEFLAGSMASK VS_FFI_FILEFLAGSMASK
+ FILEFLAGS 0
+ FILEOS VOS_NT_WINDOWS32
+ FILETYPE VFT_APP
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904b0"
+        BEGIN
+            VALUE "FileDescription", ZEPHYR_DISPLAY_NAME
+            VALUE "FileVersion", ZEPHYR_VERSION_STRING
+            VALUE "ProductName", ZEPHYR_DISPLAY_NAME
+            VALUE "ProductVersion", ZEPHYR_VERSION_STRING
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409, 1200
+    END
+END
+
+//
+// Icons: the GLFW_ICON name is the one GLFW's Win32 backend loads for its window
+// class (see third_party/glfw/src/win32_window.c), so the window picks it up with
+// no runtime glfwSetWindowIcon call. It is the only icon, so Windows still uses
+// it as the executable's main icon.
+GLFW_ICON ICON "Zephyr.ico"
+
+// Brand mark: the logo PNG (same artwork as Zephyr.ico) is embedded so a lone
+// Zephyr.exe can still draw it in the top navigation bar. BrandLogo.cpp reads
+// it by name, so the casing here and there must match.
+LOGO_ZEPHYR_PNG  RCDATA "Organic White Z Logo on Charcoal Circle.png"
+
+PROXY_FLAGS_PNG RCDATA "proxy-flags.png"
+PROXY_FLAGS_LICENSE RCDATA "proxy-flags.LICENSE.txt"
+
+// Fonts: embedded as raw data so the shipped artifact is a single .exe with no
+// assets/fonts folder next to it. UIFonts.cpp reads these by name, so the casing
+// here and there must match.
+FONT_INTER_REGULAR  RCDATA "fonts/Inter-Regular.ttf"
+FONT_INTER_SEMIBOLD RCDATA "fonts/Inter-SemiBold.ttf"
+FONT_CASCADIA_CODE  RCDATA "fonts/CascadiaCode-Medium.ttf"
+FONT_FA_SOLID       RCDATA "fonts/Font Awesome 7 Free-Solid-900.otf"
+
+// Tile atlases: also embedded as raw data, for the same reason -- the shipped
+// exe has no assets folder next to it, and without these every tile renders as a
+// flat id block. They live in their own file so vs\WorldViewTest.vcxproj can
+// compile the same set without also pulling in the icon and the fonts.
+#include "ZephyrAtlases.rc"

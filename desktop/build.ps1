@@ -1,0 +1,1 @@
+& "C:\Program Files\Microsoft Visual Studio\18\Community\MSBuild\Current\Bin\msbuild.exe" "C:\Users\Oka\Desktop\Project\Zephyr\Zephyr.sln" /p:Configuration=Debug /p:Platform=x64 /m:4 > "C:\Users\Oka\Desktop\Project\Zephyr\build-output.txt" 2>&1

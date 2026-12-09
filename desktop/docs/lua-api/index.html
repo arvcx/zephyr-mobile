@@ -1,0 +1,675 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Zephyr Scripting API — Lua</title>
+<style>
+  :root {
+    --bg: #1e1e1e; --bg-alt: #252526; --bg-raised: #2d2d2d;
+    --border: #3c3c3c; --border-soft: #2d2d2d;
+    --text: #cccccc; --text-bright: #e7e7e7; --muted: #9d9d9d; --dim: #6e6e6e;
+    --accent: #0e639c; --accent-hover: #1177bb;
+    --blue: #569cd6; --teal: #4ec9b0; --string: #ce9178; --comment: #6a9955;
+    --number: #b5cea8; --func: #dcdcaa; --kw: #c586c0;
+    --code-font: "Cascadia Code", "Cascadia Mono", Consolas, "Courier New", monospace;
+    --ui-font: "Segoe UI", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--ui-font); font-size: 14.5px; line-height: 1.65; }
+
+  .layout { display: flex; min-height: 100vh; }
+
+  /* ---- sidebar ---- */
+  nav { width: 268px; flex: 0 0 268px; background: var(--bg-alt); border-right: 1px solid var(--border-soft);
+        position: sticky; top: 0; height: 100vh; overflow-y: auto; padding: 18px 0 40px; }
+  nav .brand { padding: 2px 20px 14px; border-bottom: 1px solid var(--border-soft); margin-bottom: 10px; }
+  nav .brand h1 { font-size: 15px; margin: 0 0 2px; color: var(--text-bright); font-weight: 600; letter-spacing: .2px; }
+  nav .brand span { font-size: 11.5px; color: var(--dim); }
+  #search { margin: 10px 14px 6px; width: calc(100% - 28px); background: #3c3c3c; border: 1px solid transparent;
+            color: var(--text-bright); padding: 6px 10px; font-size: 12.5px; outline: none; border-radius: 2px; font-family: var(--ui-font); }
+  #search:focus { border-color: var(--accent); background: var(--bg); }
+  #search::placeholder { color: var(--dim); }
+  nav .group { font-size: 10.5px; text-transform: uppercase; letter-spacing: 1.2px; color: var(--dim);
+               padding: 14px 20px 4px; }
+  nav a { display: block; padding: 5px 20px; color: var(--muted); text-decoration: none; font-size: 13px;
+          border-left: 2px solid transparent; }
+  nav a:hover { color: var(--text-bright); }
+  nav a.active { color: var(--text-bright); border-left-color: var(--accent); background: rgba(14,99,156,.08); }
+  nav a.hidden { display: none; }
+
+  /* ---- mobile ---- */
+  .menu-btn { display: none; }
+  .backdrop { display: none; }
+
+  @media (max-width: 900px) {
+    nav { position: fixed; left: 0; top: 0; bottom: 0; z-index: 60; width: 272px;
+          transform: translateX(-102%); transition: transform .18s ease; height: 100dvh; }
+    nav.open { transform: none; box-shadow: 0 0 40px rgba(0,0,0,.6); }
+    .menu-btn { display: inline-flex; align-items: center; gap: 8px; position: fixed; top: 12px; left: 12px; z-index: 70;
+                background: var(--bg-raised); color: var(--text); border: 1px solid var(--border); border-radius: 4px;
+                padding: 7px 12px; font-size: 13px; cursor: pointer; font-family: var(--ui-font); }
+    .menu-btn:hover { border-color: var(--accent); color: var(--text-bright); }
+    .backdrop { display: block; position: fixed; inset: 0; background: rgba(0,0,0,.5); z-index: 50;
+                opacity: 0; pointer-events: none; transition: opacity .18s ease; }
+    .backdrop.show { opacity: 1; pointer-events: auto; }
+    main { padding: 58px 20px 80px; }
+  }
+
+  /* ---- content ---- */
+  main { flex: 1; min-width: 0; padding: 34px 46px 120px; max-width: 980px; }
+  main > h1 { color: var(--text-bright); font-size: 26px; font-weight: 600; margin: 0 0 6px; }
+  main > h1 + .lead { color: var(--muted); margin-top: 0; }
+  h2 { color: var(--text-bright); font-size: 19px; font-weight: 600; margin: 44px 0 12px; padding-top: 18px;
+       border-top: 1px solid var(--border-soft); }
+  h3 { color: var(--text-bright); font-size: 15px; font-weight: 600; margin: 28px 0 8px; }
+  p { margin: 8px 0; }
+  .lead { font-size: 15px; }
+  a { color: #3794ff; text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  strong { color: var(--text-bright); }
+  ul { margin: 8px 0; padding-left: 22px; }
+  li { margin: 3px 0; }
+  p code, li code, td code, th code { font-family: var(--code-font); font-size: 12.5px;
+      background: var(--bg-raised); padding: 1.5px 5px; border-radius: 3px; color: var(--teal); }
+  table { border-collapse: collapse; width: 100%; margin: 12px 0 20px; font-size: 13.5px; }
+  th { text-align: left; color: var(--dim); font-weight: 600; font-size: 11px; text-transform: uppercase;
+       letter-spacing: .8px; padding: 6px 12px; border-bottom: 1px solid var(--border); }
+  td { padding: 6px 12px; border-bottom: 1px solid var(--border-soft); vertical-align: top; }
+  tr:last-child td { border-bottom: none; }
+  td:first-child { white-space: nowrap; }
+  @media (max-width: 640px) { td:first-child { white-space: normal; } }
+
+  /* ---- code blocks ---- */
+  .codeblock { position: relative; margin: 12px 0 20px; }
+  .codeblock pre { margin: 0; background: var(--bg-alt); border: 1px solid var(--border-soft); border-radius: 4px;
+                   padding: 12px 14px; overflow-x: auto; }
+  .codeblock pre code { font-family: var(--code-font); font-size: 13px; line-height: 1.55; color: var(--text);
+                        white-space: pre; }
+  .copybtn { position: absolute; top: 6px; right: 6px; background: var(--bg-raised); color: var(--muted);
+             border: 1px solid var(--border); border-radius: 3px; font-size: 11px; padding: 2px 9px; cursor: pointer;
+             opacity: 0; transition: opacity .12s; font-family: var(--ui-font); }
+  .codeblock:hover .copybtn { opacity: 1; }
+  .copybtn:hover { color: var(--text-bright); border-color: var(--accent); }
+  .copybtn.ok { color: #89d185; border-color: #89d185; }
+  @media (hover: none) { .copybtn { opacity: 1; } }
+
+  /* syntax tokens */
+  .k { color: var(--kw); }
+  .b { color: var(--blue); }
+  .s { color: var(--string); }
+  .c { color: var(--comment); font-style: italic; }
+  .n { color: var(--number); }
+  .f { color: var(--func); }
+  .t { color: var(--teal); }
+
+  .note { border-left: 3px solid var(--accent); background: rgba(14,99,156,.07); padding: 8px 14px;
+          margin: 12px 0; border-radius: 0 3px 3px 0; font-size: 13.5px; color: var(--muted); }
+  .note strong { color: var(--text); }
+</style>
+</head>
+<body>
+<button class="menu-btn" id="menuBtn" aria-label="Open navigation">&#9776; Menu</button>
+<div class="backdrop" id="backdrop"></div>
+
+<div class="layout">
+<nav id="nav">
+  <div class="brand"><h1>Zephyr Scripting API</h1><span>Lua reference</span></div>
+  <input id="search" type="text" placeholder="Search sections... (filter)" autocomplete="off">
+  <div class="group">Start</div>
+  <a href="#getting-started">Getting started</a>
+  <a href="#script-model">Script model</a>
+  <a href="#getting-bots">Getting bots</a>
+  <a href="#events">Events</a>
+  <a href="#utility-globals">Utility globals</a>
+  <div class="group">Bot object</div>
+  <a href="#bot-object">Properties</a>
+  <a href="#session">Session</a>
+  <a href="#movement">Movement &amp; pathfinding</a>
+  <a href="#worlds">Worlds</a>
+  <a href="#actions">Actions</a>
+  <a href="#automation">Automation settings</a>
+  <a href="#pacing">Per-bot pacing</a>
+  <a href="#raw-packets">Raw packets</a>
+  <a href="#info-methods">Information methods</a>
+  <div class="group">World &amp; data</div>
+  <a href="#world-tiles">World &amp; tiles</a>
+  <a href="#players">Players</a>
+  <a href="#inventory">Inventory &amp; items</a>
+  <a href="#rotation">Rotation world manager</a>
+  <div class="group">Networking</div>
+  <a href="#packets">Packets (global)</a>
+  <a href="#protocol-classes">Protocol classes</a>
+  <a href="#webhooks">Webhooks</a>
+  <a href="#http-files">HTTP &amp; files</a>
+  <div class="group">Reference</div>
+  <a href="#timers">Timers</a>
+  <a href="#errors">Errors</a>
+  <a href="#method-index">Full bot method index</a>
+</nav>
+
+<main>
+
+<h1>Zephyr Scripting API</h1>
+<p class="lead">Scripting reference for Zephyr bots. Scripts are plain Lua files
+with full access to the bot fleet, the world model, automation, and the item
+catalogue.</p>
+
+<h2 id="getting-started">Getting started</h2>
+<ul>
+  <li>Scripts are <code>.lua</code> files placed in the <strong><code>scripts/</code> folder beside <code>Zephyr.exe</code></strong>.</li>
+  <li>Open the <strong>Executor</strong> page to browse, run, stop, and edit scripts. Hot reload picks up saved changes while a script runs.</li>
+  <li>A script is bound to a bot (the one selected when it starts, or the bot you pass). <code>getBots()</code> reaches the whole fleet.</li>
+  <li>A script error is printed to the console and the script stops.</li>
+</ul>
+<div class="codeblock"><button class="copybtn">Copy</button><pre><code class="language-lua">-- scripts/hello.lua
+print("Zephyr " .. zephyrVersion())
+
+local bot = getBot()
+print(bot.name, bot.status)</code></pre></div>
+
+<h2 id="script-model">Script model</h2>
+<ul>
+  <li>One cooperative body per script: <code>sleep(ms)</code> <strong>yields</strong> the script, so the window keeps drawing. Never busy-wait.</li>
+  <li>Timers: <code>after(ms, fn)</code> fires once; <code>every(ms, fn)</code> repeats. Both return a handle for <code>stopTimer(handle)</code>.</li>
+  <li>Long walks yield too: <code>bot:findPath(x, y)</code> suspends the script until the bot arrives.</li>
+  <li>Event handlers run serialized with the script body.</li>
+</ul>
+<div class="codeblock"><button class="copybtn">Copy</button><pre><code class="language-lua">every(5000, function()
+    if bot.status == BotStatus.online then
+        bot:say("heartbeat")
+    end
+end)</code></pre></div>
+
+<h2 id="getting-bots">Getting bots</h2>
+<table>
+  <tr><th>Call</th><th>Result</th></tr>
+  <tr><td><code>getBot([nameOrId])</code></td><td>A bot object. No argument = the script's own bot</td></tr>
+  <tr><td><code>getBots()</code></td><td>Array of every bot</td></tr>
+  <tr><td><code>getBotId()</code></td><td>Id of the bound bot, or <code>0</code></td></tr>
+  <tr><td><code>addBot{ name=, ltoken= }</code></td><td>Create a bot from a token. <code>ltoken</code> may be spelled <code>token</code> or <code>secret</code>. Returns the bot object, or <code>nil, error</code></td></tr>
+  <tr><td><code>addBot{ name=, password= }</code></td><td>Create a bot that signs in with GrowID + password</td></tr>
+  <tr><td><code>addBot("name", "password")</code></td><td>Positional GrowID and password form. Returns the bot object, or <code>nil, error</code>.</td></tr>
+  <tr><td><code>removeBot([name])</code></td><td>Remove a bot (the bound one when unnamed). Returns boolean</td></tr>
+  <tr><td><code>getUsername()</code></td><td>Bound bot's name, or <code>""</code></td></tr>
+</table>
+<p><code>addBot</code> accepts full token lines (<code>token|mac|rid|wk|platform</code> shapes and a
+leading <code>@name</code> segment are understood). A created bot is <strong>not</strong> logged in &mdash;
+call <code>bot:connect()</code> or press Start.</p>
+<div class="codeblock"><button class="copybtn">Copy</button><pre><code class="language-lua">local bot = addBot{ name = "worker1", secret = "token|mac|rid|wk" }
+if bot then
+    bot:connect()
+end</code></pre></div>
+
+<h2 id="events">Events</h2>
+<p>Subscribe with <code>listen(name, fn)</code>, or define a global handler
+(<code>function onChat(player, message)</code>) &mdash; no subscription needed.</p>
+<div class="codeblock"><button class="copybtn">Copy</button><pre><code class="language-lua">listen("chat", function(e)
+    print(e.name .. ": " .. e.text)
+end)
+
+unlisten("chat")     -- drop one event's listeners
+unlisten()           -- drop all of this script's listeners</code></pre></div>
+<table>
+  <tr><th>Event</th><th>Aliases</th><th>Global handler</th><th>Payload</th></tr>
+  <tr><td><code>packet</code></td><td>&mdash;</td><td><code>onPacket</code></td><td><code>direction</code>, <code>net_id</code>, <code>type_name</code>, <code>size</code>, <code>summary</code></td></tr>
+  <tr><td><code>world_enter</code></td><td><code>onWorldJoin</code>, <code>world_join</code></td><td><code>onWorldJoin</code></td><td><code>name</code>, <code>width</code>, <code>height</code></td></tr>
+  <tr><td><code>world_leave</code></td><td><code>onWorldLeave</code></td><td><code>onWorldLeave</code></td><td><code>name</code></td></tr>
+  <tr><td><code>bot_connect</code></td><td><code>onConnect</code>, <code>connect</code></td><td><code>onConnect</code></td><td><code>bot</code>, <code>server</code></td></tr>
+  <tr><td><code>bot_disconnect</code></td><td><code>onDisconnect</code>, <code>disconnect</code></td><td><code>onDisconnect</code></td><td><code>bot</code>, <code>reason</code>, <code>detail</code></td></tr>
+  <tr><td><code>console</code></td><td><code>onConsole</code></td><td><code>onConsole</code></td><td><code>severity</code>, <code>message</code></td></tr>
+  <tr><td><code>player_join</code></td><td><code>onPlayerJoin</code></td><td><code>onPlayerJoin</code></td><td><code>name</code>, <code>netId</code>, <code>x</code>, <code>y</code></td></tr>
+  <tr><td><code>player_leave</code></td><td><code>onPlayerLeave</code></td><td><code>onPlayerLeave</code></td><td><code>name</code>, <code>netId</code></td></tr>
+  <tr><td><code>chat</code></td><td><code>game_message</code></td><td><code>onChat(player, message)</code></td><td><code>name</code>, <code>text</code></td></tr>
+  <tr><td><code>tile_change</code></td><td><code>onTileChange</code></td><td><code>onTileChange</code></td><td><code>x</code>, <code>y</code>, <code>foreground</code>, <code>background</code></td></tr>
+  <tr><td><code>dialog</code></td><td><code>onDialog</code></td><td><code>onDialog</code></td><td><code>name</code>, <code>text</code>, <code>buttons</code> (<code>id:label, ...</code>)</td></tr>
+  <tr><td><code>tick</code></td><td>&mdash;</td><td>none</td><td><code>now</code> (uptime ms)</td></tr>
+</table>
+<p>Registry verbs: <code>listeners()</code>, <code>addEvent(name)</code>, <code>removeEvent(name)</code>,
+<code>removeEvents()</code> (clear all), <code>listenEvents(secs)</code> (returns the interval in
+milliseconds), <code>unlistenEvents()</code>.</p>
+<div class="note"><strong><code>onLogin</code> is not an event</strong> &mdash; there is nothing to fire it from,
+and subscribing to it is rejected loudly.</div>
+
+<h2 id="utility-globals">Utility globals</h2>
+<table>
+  <tr><th>Call</th><th>Result</th></tr>
+  <tr><td><code>log(level, message)</code></td><td>Log at <code>info</code> / <code>warn</code> / <code>error</code>, &hellip; into the console</td></tr>
+  <tr><td><code>print(...)</code></td><td>Tab-joined arguments at <code>info</code></td></tr>
+  <tr><td><code>sleep(ms)</code></td><td>Yield the script body</td></tr>
+  <tr><td><code>zephyrVersion()</code></td><td>Version string</td></tr>
+  <tr><td><code>now()</code></td><td>Monotonic milliseconds (not Unix time)</td></tr>
+  <tr><td><code>removeColor(text)</code></td><td>Strip Growtopia colour codes</td></tr>
+  <tr><td><code>runThread(fn, ...)</code></td><td>Runs <code>fn(...)</code> inline, in this script</td></tr>
+  <tr><td><code>getProxyManager()</code></td><td><code>{ mode = "socks5" | "none", label = &lt;connection path&gt; }</code></td></tr>
+  <tr><td><code>clearConsole()</code></td><td>Empty the bound bot's log ring</td></tr>
+</table>
+<p>Enum tables (name &rarr; string): <code>Platform</code>, <code>BotStatus</code>, <code>Proxy</code>,
+<code>VariantType</code>, <code>Event</code>, <code>StorageType</code> (<code>seed = 1</code>, <code>pack = 2</code>).</p>
+
+<h2 id="bot-object">The bot object</h2>
+<p>A bot answers <strong>methods</strong> (<code>bot:say(...)</code>) and <strong>properties</strong> (<code>bot.name</code>).
+Method names win over fields. You may store your own fields on the object.</p>
+<h3>Properties</h3>
+<table>
+  <tr><th>Property</th><th>Meaning</th></tr>
+  <tr><td><code>name</code>, <code>growid</code> / <code>username</code></td><td>Labels and the account's GrowID</td></tr>
+  <tr><td><code>status</code></td><td><code>offline | connecting | online | error | suspended</code> (compare with <code>BotStatus.online</code>)</td></tr>
+  <tr><td><code>world</code></td><td>Current world name, <code>""</code> when none</td></tr>
+  <tr><td><code>netid</code> / <code>netId</code></td><td>Local player net id</td></tr>
+  <tr><td><code>x</code>, <code>y</code></td><td>Tile position</td></tr>
+  <tr><td><code>ping</code></td><td>Milliseconds (0 = not measured)</td></tr>
+  <tr><td><code>gem_count</code></td><td>Gem balance as reported by the server</td></tr>
+  <tr><td><code>auto_farm</code></td><td>Read: is the farm task queued?</td></tr>
+  <tr><td><code>auto_collect</code></td><td>Read/write: the farm's AutoCollect filter</td></tr>
+  <tr><td><code>collect_range</code></td><td>Read/write: collect radius, <code>1..5</code></td></tr>
+  <tr><td><code>auto_reconnect</code></td><td>Read/write: automatic reconnect</td></tr>
+  <tr><td><code>pnb_punch_ms</code>, <code>pnb_place_ms</code></td><td>Read/write: PnB pacing, clamped <code>10..60000</code></td></tr>
+  <tr><td><code>level</code></td><td>Always <code>nil</code> (not tracked)</td></tr>
+</table>
+<p><code>bot:state()</code> returns the exact engine state (<code>connected</code>, <code>in world</code>,
+<code>entering world</code>, &hellip;) when the five-word <code>status</code> is not enough.</p>
+
+<h3 id="session">Session</h3>
+<table>
+  <tr><th>Method</th><th>Result</th></tr>
+  <tr><td><code>bot:connect()</code></td><td>Start / log in (respects the login gate)</td></tr>
+  <tr><td><code>bot:disconnect()</code></td><td>Stop the session</td></tr>
+</table>
+
+<h3 id="movement">Movement &amp; pathfinding</h3>
+<table>
+  <tr><th>Method</th><th>Result</th></tr>
+  <tr><td><code>bot:move(dx, dy)</code></td><td>One tile by offset</td></tr>
+  <tr><td><code>bot:moveTile(x, y)</code></td><td>One tile, absolute</td></tr>
+  <tr><td><code>bot:moveTo(x, y)</code></td><td>One tile by offset (alias)</td></tr>
+  <tr><td><code>bot:moveLeft()</code> &middot; <code>moveRight()</code> &middot; <code>moveUp()</code> &middot; <code>moveDown()</code></td><td>One tile in that direction</td></tr>
+  <tr><td><code>bot:walkTo(x, y)</code></td><td>Pathfind (8-direction search)</td></tr>
+  <tr><td><code>bot:findPath(x, y)</code></td><td>Pathfind <strong>and walk</strong>; yields until arrival. Returns <code>true</code>, or <code>false, message</code></td></tr>
+  <tr><td><code>bot:getPath(x, y)</code></td><td>Read-only: the route as <code>{x, y}</code> steps, or <code>nil</code></td></tr>
+  <tr><td><code>bot:setDirection(dir)</code> &middot; <code>bot:face(dir)</code></td><td>Facing</td></tr>
+  <tr><td><code>bot:isInTile(x, y)</code> &middot; <code>bot:isInWorld(name)</code></td><td>Position checks</td></tr>
+</table>
+<div class="note"><code>findPath</code> <strong>walks</strong>; <code>getPath</code> only computes. They are not aliases.</div>
+
+<h3 id="worlds">Worlds</h3>
+<table>
+  <tr><th>Method</th><th>Result</th></tr>
+  <tr><td><code>bot:warp("WORLD")</code></td><td>Enter a world (paced, cancels automation)</td></tr>
+  <tr><td><code>bot:join("WORLD")</code></td><td>Raw join request</td></tr>
+  <tr><td><code>bot:leaveWorld()</code></td><td>Exit to the world-select menu</td></tr>
+  <tr><td><code>bot:respawn()</code></td><td>Respawn</td></tr>
+  <tr><td><code>bot:getWorld()</code></td><td>The world object, or <code>nil</code></td></tr>
+</table>
+
+<h3 id="actions">Actions</h3>
+<table>
+  <tr><th>Method</th><th>Result</th></tr>
+  <tr><td><code>bot:punch(x, y)</code> &middot; <code>bot:hit(x, y)</code></td><td>Fist / held item</td></tr>
+  <tr><td><code>bot:place(x, y, itemId)</code></td><td>Place a block</td></tr>
+  <tr><td><code>bot:wrench(x, y)</code></td><td>Wrench a tile</td></tr>
+  <tr><td><code>bot:wrenchPlayer(netId)</code></td><td>Wrench a player</td></tr>
+  <tr><td><code>bot:drop(itemId[, count])</code> &middot; <code>bot:fastDrop(itemId[, count])</code></td><td>Drop the specified quantity in the current world. Omitting the count or passing 0 selects the current bag count.</td></tr>
+  <tr><td><code>bot:trash(itemId[, count])</code> &middot; <code>bot:fastTrash(itemId[, count])</code></td><td>Permanently delete the specified quantity. Omitting the count or passing 0 selects the current bag count.</td></tr>
+  <tr><td><code>bot:wear(itemId[, slot])</code> &middot; <code>bot:use(itemId)</code></td><td>Wear clothing</td></tr>
+  <tr><td><code>bot:unwear(itemId)</code></td><td>Remove a worn item</td></tr>
+  <tr><td><code>bot:buy("item_pack")</code></td><td>Buy from a store pack</td></tr>
+  <tr><td><code>bot:collectObject(x, y, uid)</code> &middot; <code>bot:collect(x, y, uid)</code></td><td>Pick up a dropped item</td></tr>
+  <tr><td><code>bot:activate(...)</code> &middot; <code>bot:active(...)</code></td><td>Object activation spellings</td></tr>
+  <tr><td><code>bot:say("text")</code></td><td>Chat (max 200 chars, paced)</td></tr>
+  <tr><td><code>bot:dialogReturn(name[, fields])</code></td><td>Answer a dialog</td></tr>
+</table>
+<p>Drop and Trash wait for the matching server dialog before sending confirmation. A successful call means the request was sent. Wait for the bag to update before requesting another item action.</p>
+<p>Dialog example:</p>
+<div class="codeblock"><button class="copybtn">Copy</button><pre><code class="language-lua">function onDialog(e)
+    if e.name == "popup" and string.find(e.buttons, "acceptlock", 1, true) then
+        bot:dialogReturn("popup", "netID|12|\nbuttonClicked|acceptlock")
+    end
+end</code></pre></div>
+<div class="note">Use <code>dialogReturn</code> for custom dialogs. Dialog names may only contain printable characters other than <code>|</code>.</div>
+
+<h3 id="automation">Automation settings</h3>
+<table>
+  <tr><th>Call</th><th>Result</th></tr>
+  <tr><td><code>bot:autofarm(true)</code></td><td><strong>Start</strong> the farm task (requires the bot in a world)</td></tr>
+  <tr><td><code>bot:autofarm(false)</code></td><td>Stop it (success even if nothing ran)</td></tr>
+  <tr><td><code>bot:autocollect(bool)</code> &middot; <code>bot.auto_collect = b</code></td><td>The farm's AutoCollect filter; a running farm re-reads it</td></tr>
+  <tr><td><code>bot.collect_range = n</code></td><td>Collect radius, <code>1..5</code>, refused outside</td></tr>
+  <tr><td><code>bot.auto_reconnect = b</code></td><td>Automatic reconnect</td></tr>
+  <tr><td><code>bot.pnb_punch_ms = n</code> &middot; <code>bot.pnb_place_ms = n</code></td><td>PnB pacing floors, <code>10..60000</code>, persisted</td></tr>
+</table>
+<div class="codeblock"><button class="copybtn">Copy</button><pre><code class="language-lua">bot.auto_collect = true
+bot.collect_range = 3
+bot:autofarm(true)</code></pre></div>
+
+<h3 id="pacing">Per-bot pacing</h3>
+<table>
+  <tr><th>Method</th><th>Range</th></tr>
+  <tr><td><code>bot:walkms(ms)</code></td><td>0..3000</td></tr>
+  <tr><td><code>bot:tilems(ms)</code></td><td>0..2000</td></tr>
+  <tr><td><code>bot:chatms(ms)</code></td><td>0..5000</td></tr>
+  <tr><td><code>bot:dropms(ms)</code></td><td>0..2000 (drop/wear clock)</td></tr>
+  <tr><td><code>bot:warpms(ms)</code></td><td>0..30000</td></tr>
+  <tr><td><code>bot:jitterms(ms)</code></td><td>0..2000</td></tr>
+  <tr><td><code>bot:pacing()</code></td><td>Read back: <code>{ walk_ms=, tile_ms=, chat_ms=, inventory_ms=, warp_ms=, jitter_ms= }</code></td></tr>
+</table>
+<p>Out-of-range values return <code>false, message</code> (refused, not clamped). All settings persist with the bot.</p>
+
+<h3 id="raw-packets">Raw packets</h3>
+<table>
+  <tr><th>Method</th><th>Result</th></tr>
+  <tr><td><code>bot:sendPacket(type, text)</code></td><td>Generic text frame on a net id</td></tr>
+  <tr><td><code>bot:sendPacketText(netId, text)</code></td><td>Same, explicit net id</td></tr>
+  <tr><td><code>bot:sendRaw(packetTable)</code></td><td>A <code>GameUpdatePacket.new()</code> table</td></tr>
+</table>
+
+<h3 id="info-methods">Information methods</h3>
+<p><code>getInventory()</code>, <code>getLog()</code>, <code>getConsole()</code>, <code>getLogin()</code>,
+<code>getProxy()</code>, <code>getPlaytime()</code>, <code>getAge()</code>, <code>getActiveTime()</code>,
+<code>getSignal()</code>, <code>getCaptcha()</code>, <code>getPing()</code>, <code>getX()</code>, <code>getY()</code>,
+<code>isWearing(itemId)</code>, <code>setSkin(1..6)</code>, <code>setCountry()</code>, <code>setMac()</code>,
+<code>setRid()</code>, <code>updateBot()</code>, <code>runScript()</code>, <code>stopScript()</code>.</p>
+<table>
+  <tr><th>Call</th><th>Behaviour</th></tr>
+  <tr><td><code>bot:getSignal()</code></td><td>Local Geiger reading <code>{ x, y, type, timestamp_ms }</code>, or <code>nil</code> before a reading in the current world. Coordinates are tiles, and the timestamp is monotonic.</td></tr>
+  <tr><td><code>bot:getCaptcha()</code></td><td>Returns <code>nil</code></td></tr>
+  <tr><td><code>bot:runScript(content)</code></td><td>Returns <code>false</code> &mdash; one body per script; use a separate script file</td></tr>
+  <tr><td><code>bot:stopScript()</code></td><td>Does nothing; a script stops by returning</td></tr>
+  <tr><td><code>bot:getLogin()</code></td><td>Reports empty <code>mac</code>/<code>rid</code></td></tr>
+  <tr><td><code>bot:setMac()</code> &middot; <code>setRid()</code> &middot; <code>setCountry()</code> &middot; <code>updateBot()</code></td><td>Accepted, change nothing</td></tr>
+  <tr><td><code>bot:setSkin(1..6)</code></td><td>Validated and applied on the next reconnect</td></tr>
+</table>
+
+<h2 id="world-tiles">World &amp; tiles</h2>
+<table>
+  <tr><th>Call</th><th>Result</th></tr>
+  <tr><td><code>getWorld()</code></td><td>The bound bot's world object, or <code>nil</code></td></tr>
+  <tr><td><code>getTile(x, y)</code></td><td>Tile table, or <code>nil</code></td></tr>
+  <tr><td><code>getTiles()</code> / <code>getTilesSafe()</code></td><td>Every loaded tile</td></tr>
+  <tr><td><code>getObjects()</code> / <code>getObject(uid)</code></td><td>Dropped items</td></tr>
+  <tr><td><code>getPlayers()</code></td><td>Players in the world</td></tr>
+  <tr><td><code>getNPCs()</code> / <code>getNPC(id)</code></td><td>NPCs</td></tr>
+  <tr><td><code>isWalkable(x, y)</code></td><td>Boolean</td></tr>
+  <tr><td><code>findItem(name)</code></td><td>Item id, or <code>nil</code></td></tr>
+  <tr><td><code>findPath(sx, sy, tx, ty)</code></td><td>Route as steps, or <code>nil</code></td></tr>
+</table>
+<p><strong>World object</strong> &mdash; fields <code>name</code>, <code>x</code>/<code>width</code>,
+<code>y</code>/<code>height</code>, <code>tile_count</code>, <code>version</code>, <code>objects</code>,
+<code>players</code>, <code>npcs</code>, <code>tiles</code>, <code>public</code>; methods <code>getTile</code>,
+<code>getTiles</code>, <code>getTilesSafe</code>, <code>getObject</code>, <code>getObjects</code>,
+<code>getPlayer(key)</code>, <code>getPlayers</code>, <code>getNPC(key)</code>, <code>getNPCs</code>,
+<code>getLocal</code>, <code>getTileParent</code>, <code>isValidPosition</code>, <code>hasAccess</code>,
+<code>hasAdventure()</code> (always <code>false</code>), <code>getAdventures()</code> (empty).</p>
+<p><strong>Tile</strong> &mdash; fields <code>fg</code>/<code>foreground</code>, <code>bg</code>/<code>background</code>,
+<code>flags</code>, <code>parent</code> (a tile index), <code>object</code> (extra-data kind),
+<code>foreground_name</code>; methods <code>hasExtra()</code>, <code>getExtra()</code>, <code>canHarvest()</code>
+(true for seed data), <code>hasFlag(f)</code>, <code>getParent()</code>.</p>
+<p><strong>Dropped object</strong> &mdash; <code>id</code>, <code>count</code>, <code>flags</code>, <code>oid</code>,
+<code>x</code>, <code>y</code> (world pixels). <strong>NPC</strong> &mdash; <code>type</code>, <code>id</code>,
+<code>x</code>, <code>y</code>, <code>destx</code>, <code>desty</code>, <code>var</code>, <code>unk</code>.</p>
+
+<h2 id="players">Players</h2>
+<table>
+  <tr><th>Call</th><th>Result</th></tr>
+  <tr><td><code>getLocal()</code></td><td>The local player table</td></tr>
+  <tr><td><code>getPlayer(idOrName)</code></td><td>A player, or <code>nil</code></td></tr>
+  <tr><td><code>getPlayers()</code></td><td>Every player in the world</td></tr>
+  <tr><td><code>getPlayerCount()</code></td><td>How many</td></tr>
+  <tr><td><code>findPlayer(name)</code></td><td>A player, or <code>nil</code></td></tr>
+  <tr><td><code>itemName(id)</code></td><td>Item name, or <code>item#&lt;id&gt;</code></td></tr>
+</table>
+<p>Player fields: <code>id</code>, <code>netid</code>, <code>name</code>, <code>country</code>, <code>userid</code>,
+<code>x</code>, <code>y</code>, <code>posx</code>, <code>posy</code>, <code>direction</code>, <code>isLocalPlayer</code>,
+<code>state</code>, <code>local</code>.</p>
+
+<h2 id="inventory">Inventory &amp; items</h2>
+<table>
+  <tr><th>Call</th><th>Result</th></tr>
+  <tr><td><code>getInventory()</code></td><td>Inventory handle, or <code>nil</code></td></tr>
+  <tr><td><code>getItem(id)</code></td><td><code>{ id, name, category, slot, count }</code>, or <code>nil</code></td></tr>
+  <tr><td><code>getItemCount(id)</code></td><td>Total stack count across slots</td></tr>
+  <tr><td><code>getItems()</code></td><td>Array of <code>{ slot, id, name }</code></td></tr>
+  <tr><td><code>selectItem(id)</code></td><td>Put an item in the active slot</td></tr>
+  <tr><td><code>searchItems(query)</code></td><td>Up to 64 matching item ids</td></tr>
+  <tr><td><code>getInfo(idOrName)</code></td><td>An item record, or <code>nil</code></td></tr>
+  <tr><td><code>getInfos()</code></td><td>Every known item record</td></tr>
+</table>
+<p>Item ids are <strong>numbers</strong>. <code>getInfo("242")</code> and <code>getInfo(242)</code> agree &mdash;
+a numeric string is an id, not a name. <code>getInfo</code>/<code>getInfos</code> work even without a bound bot.</p>
+<p>Inventory handle: <code>used()</code>, <code>free()</code>, <code>getItem(id)</code>, <code>getItems()</code>,
+<code>getItemCount(id)</code>, <code>findItem(id)</code>, <code>canCollect(id)</code>; fields <code>itemcount</code>,
+<code>slotcount</code>, <code>version</code>, <code>items</code>.</p>
+
+<h2 id="rotation">Rotation world manager</h2>
+<table>
+  <tr><th>Method</th><th>Result</th></tr>
+  <tr><td><code>wm.addFarm(world[, blockId])</code></td><td>Add a farm world to the rotation</td></tr>
+  <tr><td><code>wm.removeFarm(world)</code></td><td>Remove it</td></tr>
+  <tr><td><code>wm.addStorage(world, StorageType.seed[, seedId])</code></td><td>Set the seed-storage world</td></tr>
+  <tr><td><code>wm.removeStorage(world, type)</code></td><td>Clear it</td></tr>
+  <tr><td><code>wm.selectAll()</code></td><td>Select every world in the rotation</td></tr>
+  <tr><td><code>wm.apply()</code></td><td>Apply the plan</td></tr>
+</table>
+<div class="codeblock"><button class="copybtn">Copy</button><pre><code class="language-lua">local wm = getWorldManager()
+wm.addFarm("FARM1")
+wm.addFarm("FARM2", 2)
+wm.addStorage("STORAGE", StorageType.seed, 3)
+wm.selectAll()
+wm.apply()</code></pre></div>
+<p><code>wm.worlds</code> lists the rotation. Farm entries carry the world and block id;
+the storage entry is the seed-storage world.</p>
+
+<h2 id="packets">Packets (global)</h2>
+<table>
+  <tr><th>Call</th><th>Result</th></tr>
+  <tr><td><code>sendPacket(netId, fields)</code></td><td>Send a key&rarr;value table as a variant list</td></tr>
+  <tr><td><code>sendAction(kind, x, y[, itemId])</code></td><td><code>kind</code> = <code>punch | place | walk | drop</code></td></tr>
+  <tr><td><code>packetStats()</code></td><td><code>(sent, received)</code></td></tr>
+  <tr><td><code>packetNames()</code></td><td>Array of <code>{ id, name }</code> &mdash; read net ids from here, never guess</td></tr>
+</table>
+
+<h2 id="protocol-classes">Protocol classes</h2>
+<table>
+  <tr><th>Class</th><th>Usage</th></tr>
+  <tr><td><code>Vector2.new(x, y)</code> &middot; <code>Vector3.new(x, y, z)</code></td><td>Vector values</td></tr>
+  <tr><td><code>variant(...)</code></td><td><code>set</code>, <code>reset</code>, <code>getType</code>, <code>getString</code>, <code>getInt</code>, <code>getFloat</code>, <code>getVector2</code>, <code>getVector3</code>, <code>print</code>, <code>toString</code></td></tr>
+  <tr><td><code>variantlist(...)</code></td><td><code>get</code>, <code>append</code>, <code>print</code></td></tr>
+  <tr><td><code>GameUpdatePacket.new()</code></td><td>Mutable packet table for <code>bot:sendRaw</code></td></tr>
+  <tr><td><code>RTVAR.new([str])</code></td><td><code>params</code>, <code>append</code>, <code>contains</code>, <code>size</code>, <code>get</code>, <code>getInt</code>, <code>getLong</code>, <code>erase</code>, <code>dump</code>, <code>parse</code></td></tr>
+</table>
+
+<h2 id="webhooks">Webhooks</h2>
+<div class="codeblock"><button class="copybtn">Copy</button><pre><code class="language-lua">local hook = Webhook.new("https://discord.com/api/webhooks/...")
+hook.username = "Zephyr"
+hook.avatar_url = "https://example.com/avatar.png"
+hook.content = "farm finished"
+hook:send()</code></pre></div>
+<p><code>Webhook.new(url)</code> returns a sender with <code>username</code>, <code>avatar_url</code> and
+<code>content</code> fields; <code>send()</code> posts them as JSON in the background &mdash; the script
+never blocks. Embeds, files and threads are ignored.</p>
+
+<h2 id="http-files">HTTP &amp; files</h2>
+<table>
+  <tr><th>Call</th><th>Result</th></tr>
+  <tr><td><code>http.get(url)</code></td><td>Background request; returns <code>true</code> when dispatched</td></tr>
+  <tr><td><code>http.post(url, body)</code></td><td>Background request; <code>body</code> is sent as JSON</td></tr>
+  <tr><td><code>file.read(path)</code></td><td>File contents, or <code>nil, reason</code></td></tr>
+  <tr><td><code>file.write(path, content)</code></td><td><code>true</code>, or <code>false, reason</code></td></tr>
+  <tr><td><code>read(path)</code> / <code>write(path, content)</code></td><td>Same doors, shorter names</td></tr>
+</table>
+<div class="codeblock"><button class="copybtn">Copy</button><pre><code class="language-lua">file.write("out/log.txt", "session ok\n")
+
+local notes = file.read("data/notes.txt")</code></pre></div>
+<div class="note">File access is confined to the <strong>scripts folder</strong>: a path that escapes it
+(<code>../</code>) is refused, not trimmed. Requests run in the background &mdash; the script
+continues while the network works.</div>
+
+<h2 id="timers">Timers</h2>
+<div class="codeblock"><button class="copybtn">Copy</button><pre><code class="language-lua">local h = after(10000, function()
+    print("ten seconds")
+end)
+
+local r = every(1000, function()
+    print("tick")
+end)
+
+stopTimer(r)
+sleep(500)</code></pre></div>
+
+<h2 id="errors">Errors</h2>
+<p>A script error is reported to the console and log, and the script stops. Codes:
+<code>LUA_RUNTIME_ERROR</code>, <code>LUA_SCRIPT_NOT_FOUND</code>, <code>LUA_SCRIPT_EXISTS</code>,
+<code>LUA_SYNTAX_ERROR</code>, <code>LUA_TIMEOUT</code>, <code>LUA_SANDBOX_VIOLATION</code>,
+<code>LUA_MODULE_ERROR</code>, <code>LUA_SCRIPT_NOT_RUNNING</code>.</p>
+
+<h2 id="method-index">Full bot method index</h2>
+<p class="lead" style="font-family:var(--code-font); font-size:12.5px; line-height:2;">
+connect &middot; disconnect &middot; move &middot; moveTile &middot; moveTo &middot; moveLeft &middot; moveRight &middot;
+moveUp &middot; moveDown &middot; isInWorld &middot; walkTo &middot; punch &middot; hit &middot; wrench &middot; wrenchPlayer &middot;
+place &middot; drop &middot; fastDrop &middot; trash &middot; fastTrash &middot; wear &middot; use &middot; unwear &middot; buy &middot;
+activate &middot; active &middot; enter &middot; retrieve &middot; respawn &middot; setDirection &middot; face &middot; isInTile &middot;
+getPath &middot; findPath &middot; findWorldPath &middot; getWorld &middot; getInventory &middot; getLog &middot; getConsole &middot;
+getLogin &middot; getProxy &middot; getPlaytime &middot; getAge &middot; getActiveTime &middot; getSignal &middot; getCaptcha &middot;
+setSkin &middot; setCountry &middot; setMac &middot; setRid &middot; updateBot &middot; runScript &middot; stopScript &middot;
+getPing &middot; isWearing &middot; collectObject &middot; collect &middot; clearConsole &middot; sendPacket &middot;
+sendPacketText &middot; sendRaw &middot; say &middot; join &middot; warp &middot; leaveWorld &middot; state &middot; x &middot; y &middot; name &middot;
+ping &middot; getX &middot; getY &middot; walkms &middot; tilems &middot; chatms &middot; dropms &middot; warpms &middot; jitterms &middot;
+pacing &middot; autofarm &middot; autocollect &middot; dialogReturn</p>
+
+</main>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  /* ---- Lua syntax highlighting (self-contained, no dependencies) ---- */
+  var KEYWORDS = /\b(and|break|do|else|elseif|end|false|for|function|goto|if|in|local|nil|not|or|repeat|return|then|true|until|while)\b/;
+  var BUILTINS = /\b(print|pairs|ipairs|tostring|tonumber|string|table|math|os|pcall|xpcall|error|assert|select|type|unpack|require|setmetatable|getmetatable|rawget|rawset|rawlen|sleep|listen|unlisten|listeners|addEvent|removeEvent|removeEvents|listenEvents|unlistenEvents|log|zephyrVersion|now|getBot|getBots|getBotId|addBot|removeBot|getUsername|removeColor|runThread|getProxyManager|clearConsole|after|every|stopTimer|getWorld|getTile|getTiles|getTilesSafe|getObjects|getObject|getPlayers|getNPCs|getNPC|isWalkable|findItem|findPath|getLocal|getPlayer|getPlayerCount|findPlayer|itemName|getInventory|getItem|getItemCount|getItems|selectItem|searchItems|getInfo|getInfos|sendPacket|sendAction|packetStats|packetNames|Vector2|Vector3|variant|variantlist|GameUpdatePacket|RTVAR|Webhook|StorageType|getWorldManager|read|write|Platform|BotStatus|Proxy|VariantType|Event)\b/;
+
+  function highlightLua(src) {
+    var out = "";
+    var i = 0, n = src.length;
+    function esc(s) {
+      return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    }
+    function push(cls, text) {
+      out += cls ? '<span class="' + cls + '">' + esc(text) + "</span>" : esc(text);
+    }
+    while (i < n) {
+      var rest = src.slice(i);
+      var m;
+      if ((m = rest.match(/^--\[(=*)\[/))) {
+        var close = "]" + m[1] + "]";
+        var end = src.indexOf(close, i + m[0].length);
+        var stop = end === -1 ? n : end + close.length;
+        push("c", src.slice(i, stop)); i = stop; continue;
+      }
+      if ((m = rest.match(/^\[(=*)\[/))) {
+        var close2 = "]" + m[1] + "]";
+        var end2 = src.indexOf(close2, i + m[0].length);
+        var stop2 = end2 === -1 ? n : end2 + close2.length;
+        push("s", src.slice(i, stop2)); i = stop2; continue;
+      }
+      if ((m = rest.match(/^--[^\n]*/))) { push("c", m[0]); i += m[0].length; continue; }
+      if ((m = rest.match(/^"(?:\\.|[^"\\\n])*"?/)) || (m = rest.match(/^'(?:\\.|[^'\\\n])*'?/))) {
+        push("s", m[0]); i += m[0].length; continue;
+      }
+      if ((m = rest.match(/^(?:0[xX][0-9a-fA-F]+|\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)/))) {
+        push("n", m[0]); i += m[0].length; continue;
+      }
+      if ((m = rest.match(/^[A-Za-z_][A-Za-z0-9_]*/))) {
+        var word = m[0], after = src.slice(i + word.length).match(/^\s*/)[0];
+        var nextCh = src[i + word.length + after.length];
+        if (KEYWORDS.test(word)) push("k", word);
+        else if (BUILTINS.test(word)) push("b", word);
+        else if (nextCh === "(" || nextCh === '"' || nextCh === "'") push("f", word);
+        else if (nextCh === ":" || nextCh === ".") push("t", word);
+        else push(null, word);
+        i += word.length; continue;
+      }
+      push(null, src[i]); i += 1;
+    }
+    return out;
+  }
+
+  document.querySelectorAll("pre code.language-lua").forEach(function (block) {
+    block.innerHTML = highlightLua(block.textContent);
+  });
+
+  /* ---- copy buttons ---- */
+  document.querySelectorAll(".copybtn").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      var code = btn.parentElement.querySelector("pre code");
+      var text = code ? code.textContent : "";
+      function done(ok) {
+        btn.textContent = ok ? "Copied" : "Failed";
+        btn.classList.toggle("ok", ok);
+        setTimeout(function () { btn.textContent = "Copy"; btn.classList.remove("ok"); }, 1400);
+      }
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(function () { done(true); }, function () { done(false); });
+      } else {
+        var ta = document.createElement("textarea");
+        ta.value = text; document.body.appendChild(ta); ta.select();
+        var ok = false;
+        try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+        document.body.removeChild(ta); done(ok);
+      }
+    });
+  });
+
+  /* ---- mobile sidebar ---- */
+  var nav = document.getElementById("nav");
+  var menuBtn = document.getElementById("menuBtn");
+  var backdrop = document.getElementById("backdrop");
+  function openNav() { nav.classList.add("open"); backdrop.classList.add("show"); }
+  function closeNav() { nav.classList.remove("open"); backdrop.classList.remove("show"); }
+  menuBtn.addEventListener("click", function () {
+    nav.classList.contains("open") ? closeNav() : openNav();
+  });
+  backdrop.addEventListener("click", closeNav);
+  nav.addEventListener("click", function (e) {
+    if (e.target.tagName === "A") closeNav();
+  });
+  window.addEventListener("resize", function () {
+    if (window.innerWidth > 900) closeNav();
+  });
+
+  /* ---- sidebar search filter ---- */
+  var search = document.getElementById("search");
+  var links = Array.prototype.slice.call(document.querySelectorAll("nav a"));
+  search.addEventListener("input", function () {
+    var q = search.value.trim().toLowerCase();
+    links.forEach(function (a) {
+      a.classList.toggle("hidden", q !== "" && a.textContent.toLowerCase().indexOf(q) === -1);
+    });
+  });
+
+  /* ---- active section highlight ---- */
+  var byId = {};
+  links.forEach(function (a) { var id = a.getAttribute("href").slice(1); var el = document.getElementById(id); if (el) byId[id] = a; });
+  var current = null;
+  function update() {
+    var best = null, bestTop = -Infinity;
+    Object.keys(byId).forEach(function (id) {
+      var el = document.getElementById(id);
+      var top = el.getBoundingClientRect().top;
+      if (top <= 90 && top > bestTop) { bestTop = top; best = id; }
+    });
+    if (best !== current) {
+      current = best;
+      links.forEach(function (a) { a.classList.remove("active"); });
+      if (best && byId[best]) {
+        byId[best].classList.add("active");
+        byId[best].scrollIntoView({ block: "nearest" });
+      }
+    }
+  }
+  window.addEventListener("scroll", update, { passive: true });
+  update();
+})();
+</script>
+</body>
+</html>

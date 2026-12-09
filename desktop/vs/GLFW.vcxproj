@@ -1,0 +1,56 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+<PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'" Label="Configuration"><ConfigurationType>StaticLibrary</ConfigurationType><UseDebugLibraries>true</UseDebugLibraries></PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'" Label="Configuration"><ConfigurationType>StaticLibrary</ConfigurationType><UseDebugLibraries>false</UseDebugLibraries></PropertyGroup><PropertyGroup Condition="'$(Configuration)|$(Platform)'=='ReleaseXollvm|x64'" Label="Configuration"><ConfigurationType>StaticLibrary</ConfigurationType><UseDebugLibraries>false</UseDebugLibraries></PropertyGroup>
+  <PropertyGroup><ConfigurationType>StaticLibrary</ConfigurationType></PropertyGroup>
+  <ItemGroup Label="ProjectConfigurations"><ProjectConfiguration Include="Debug|x64"><Configuration>Debug</Configuration><Platform>x64</Platform></ProjectConfiguration><ProjectConfiguration Include="Release|x64"><Configuration>Release</Configuration><Platform>x64</Platform></ProjectConfiguration><ProjectConfiguration Include="ReleaseXollvm|x64"><Configuration>ReleaseXollvm</Configuration><Platform>x64</Platform></ProjectConfiguration></ItemGroup>
+  <PropertyGroup Label="Globals">
+    <ProjectGuid>{A0733DA0-6E15-4D5C-BBAD-FD4B526F8BD4}</ProjectGuid>
+    <Keyword>Win32Proj</Keyword>
+    <RootNamespace>GLFW</RootNamespace>
+    <ProjectName>GLFW</ProjectName>
+    <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <!-- No Debug override: DebugInformationFormat comes from
+       Directory.Build.props (ProgramDatabase /Zi) like every other project,
+       so Debug builds carry full symbols. -->
+  <PropertyGroup>
+    <ZephyrRoot Condition="'$(ZephyrRoot)'==''">$([MSBuild]::GetDirectoryNameOfFileAbove($(MSBuildThisFileDirectory), Zephyr.sln))\</ZephyrRoot>
+  </PropertyGroup>
+  <PropertyGroup>
+    
+    <OutDir>$(ZephyrRoot)build-vs\$(Platform)\$(Configuration)\</OutDir>
+    <IntDir>$(ZephyrRoot)build-vs\obj\$(ProjectName)\$(Platform)\$(Configuration)\</IntDir>
+    <TargetName>glfw3</TargetName>
+  </PropertyGroup>
+<ItemDefinitionGroup><ClCompile><PreprocessorDefinitions>_GLFW_WIN32;%(PreprocessorDefinitions)</PreprocessorDefinitions><WarningLevel>Level3</WarningLevel></ClCompile></ItemDefinitionGroup>
+  <ItemGroup>
+    <ClCompile Include="$(ZephyrRoot)third_party\glfw\src\context.c" />
+    <ClCompile Include="$(ZephyrRoot)third_party\glfw\src\init.c" />
+    <ClCompile Include="$(ZephyrRoot)third_party\glfw\src\input.c" />
+    <ClCompile Include="$(ZephyrRoot)third_party\glfw\src\monitor.c" />
+    <ClCompile Include="$(ZephyrRoot)third_party\glfw\src\platform.c" />
+    <ClCompile Include="$(ZephyrRoot)third_party\glfw\src\vulkan.c" />
+    <ClCompile Include="$(ZephyrRoot)third_party\glfw\src\window.c" />
+    <ClCompile Include="$(ZephyrRoot)third_party\glfw\src\egl_context.c" />
+    <ClCompile Include="$(ZephyrRoot)third_party\glfw\src\osmesa_context.c" />
+    <ClCompile Include="$(ZephyrRoot)third_party\glfw\src\null_init.c" />
+    <ClCompile Include="$(ZephyrRoot)third_party\glfw\src\null_monitor.c" />
+    <ClCompile Include="$(ZephyrRoot)third_party\glfw\src\null_window.c" />
+    <ClCompile Include="$(ZephyrRoot)third_party\glfw\src\null_joystick.c" />
+    <ClCompile Include="$(ZephyrRoot)third_party\glfw\src\win32_init.c" />
+    <ClCompile Include="$(ZephyrRoot)third_party\glfw\src\win32_joystick.c" />
+    <ClCompile Include="$(ZephyrRoot)third_party\glfw\src\win32_module.c" />
+    <ClCompile Include="$(ZephyrRoot)third_party\glfw\src\win32_monitor.c" />
+    <ClCompile Include="$(ZephyrRoot)third_party\glfw\src\win32_thread.c" />
+    <ClCompile Include="$(ZephyrRoot)third_party\glfw\src\win32_time.c" />
+    <ClCompile Include="$(ZephyrRoot)third_party\glfw\src\win32_window.c" />
+    <ClCompile Include="$(ZephyrRoot)third_party\glfw\src\wgl_context.c" />
+  </ItemGroup>
+  <ItemGroup><ClInclude Include="$(ZephyrRoot)third_party\glfw\include\GLFW\*.h" /><ClInclude Include="$(ZephyrRoot)third_party\glfw\src\*.h" /></ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+</Project>
+
+

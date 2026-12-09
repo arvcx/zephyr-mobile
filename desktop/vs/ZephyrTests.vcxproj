@@ -1,0 +1,33 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+<PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'" Label="Configuration"><ConfigurationType>Utility</ConfigurationType><UseDebugLibraries>true</UseDebugLibraries></PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'" Label="Configuration"><ConfigurationType>Utility</ConfigurationType><UseDebugLibraries>false</UseDebugLibraries></PropertyGroup><PropertyGroup Condition="'$(Configuration)|$(Platform)'=='ReleaseXollvm|x64'" Label="Configuration"><ConfigurationType>Utility</ConfigurationType><UseDebugLibraries>false</UseDebugLibraries></PropertyGroup>
+  <PropertyGroup><ConfigurationType>Utility</ConfigurationType></PropertyGroup>
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|x64"><Configuration>Debug</Configuration><Platform>x64</Platform></ProjectConfiguration>
+    <ProjectConfiguration Include="Release|x64"><Configuration>Release</Configuration><Platform>x64</Platform></ProjectConfiguration><ProjectConfiguration Include="ReleaseXollvm|x64"><Configuration>ReleaseXollvm</Configuration><Platform>x64</Platform></ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals"><ProjectGuid>{C70C5883-A3D6-4F92-A113-E28C252C7C00}</ProjectGuid><Keyword>Win32Proj</Keyword><ProjectName>ZephyrTests</ProjectName><WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion></PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <PropertyGroup>
+    <ZephyrRoot Condition="'$(ZephyrRoot)'==''">$([MSBuild]::GetDirectoryNameOfFileAbove($(MSBuildThisFileDirectory), Zephyr.sln))\</ZephyrRoot>
+  </PropertyGroup>
+    <PropertyGroup>
+    <OutDir>$(ZephyrRoot)build-vs\$(Platform)\$(Configuration)\</OutDir>
+    <IntDir>$(ZephyrRoot)build-vs\obj\$(ProjectName)\$(Platform)\$(Configuration)\</IntDir>
+    <ZephyrRootNoSlash>$(ZephyrRoot.TrimEnd('\').Replace('\','/'))</ZephyrRootNoSlash>
+  </PropertyGroup>
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <PreprocessorDefinitions>ZEPHYR_SOURCE_DIR=&quot;$(ZephyrRootNoSlash)&quot;;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+  </ItemDefinitionGroup>
+  <ItemGroup><ClCompile Include="$(ZephyrRoot)tests\CoreTests.cpp" /><ClCompile Include="$(ZephyrRoot)tests\ProtocolTests.cpp" /><ClCompile Include="$(ZephyrRoot)tests\NetworkTests.cpp" /><ClCompile Include="$(ZephyrRoot)tests\GameTests.cpp" /><ClCompile Include="$(ZephyrRoot)tests\ScriptingTests.cpp" /><ClCompile Include="$(ZephyrRoot)tests\LicenseTests.cpp" /><ClCompile Include="$(ZephyrRoot)tests\UITests.cpp" /></ItemGroup>
+  <ItemGroup><ProjectReference Include="Zephyr.vcxproj"><Project>{A5138D0C-D773-46D8-B48F-4A02B3DD1404}</Project><ReferenceOutputAssembly>false</ReferenceOutputAssembly></ProjectReference></ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+</Project>
+
+
+
+

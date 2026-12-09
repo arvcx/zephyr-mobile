@@ -1,0 +1,230 @@
+﻿<Project>
+  <PropertyGroup Label="Globals">
+    <!-- Auto-imported by MSBuild before each .vcxproj body runs, so resolve the
+         repo root here (the folder that owns this props file). -->
+    <ZephyrRoot Condition="'$(ZephyrRoot)'==''">$([MSBuild]::GetDirectoryNameOfFileAbove($(MSBuildThisFileDirectory), Directory.Build.props))\</ZephyrRoot>
+    <VcpkgEnabled>true</VcpkgEnabled>
+    <VcpkgEnableManifest>true</VcpkgEnableManifest>
+    <VcpkgManifestRoot>$(ZephyrRoot)</VcpkgManifestRoot>
+    <VcpkgTriplet Condition="'$(VcpkgTriplet)'==''">x64-windows-static</VcpkgTriplet>
+    <!-- Manifest mode installs into $(ZephyrRoot)vcpkg_installed -->
+    <VcpkgInstalledDir Condition="'$(VcpkgInstalledDir)'==''">$(ZephyrRoot)vcpkg_installed</VcpkgInstalledDir>
+    <VcpkgUseStatic>true</VcpkgUseStatic>
+    <!-- The root the first-party sources are compiled from. The protected
+         build points this at a rewritten copy of src/ (its string literals
+         are encrypted there, see tools/encrypt-literals.js); the copy mirrors
+         the tree, so every relative include keeps resolving. The default is
+         the tree itself, so Debug and Release are unaffected. -->
+    <ZephyrSourceRoot Condition="'$(ZephyrSourceRoot)'==''">$(ZephyrRoot)src</ZephyrSourceRoot>
+    <!-- The configurations that produce the artifact that is actually shipped:
+         Release (the plain MSVC build) and ReleaseXollvm (the protected one,
+         with the strings encrypted and the sensitive code obfuscated). They
+         have to behave the same way for the user, so the settings that
+         separate a shipping build from a development build are keyed off this
+         and not off the configuration name. Debug is exempt: it is the only
+         verification path this repository has (the app has to start, and it has
+         to start without a UAC prompt, or nothing here can be checked). -->
+    <ZephyrShippingBuild Condition="'$(Configuration)'=='Release' or '$(Configuration)'=='ReleaseXollvm'">true</ZephyrShippingBuild>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
+    <!-- Pin the toolset so MSBuild never falls back to the v100 (VS2010) toolset.
+         Override by building with /p:ZephyrToolset=v142 (or another version). -->
+    <ZephyrToolset Condition="'$(ZephyrToolset)'==''">v145</ZephyrToolset>
+    <PlatformToolset>$(ZephyrToolset)</PlatformToolset>
+    <CharacterSet>Unicode</CharacterSet>
+    <LanguageStandard>stdcpp20</LanguageStandard>
+    <LanguageStandard_C>stdc17</LanguageStandard_C>
+    <ConformanceMode>true</ConformanceMode>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(ZephyrVersionMajor)'!='' and '$(ZephyrVersionMinor)'!='' and '$(ZephyrVersionPatch)'!=''">
+    <ZephyrVersionDefines>ZEPHYR_VERSION_MAJOR=$(ZephyrVersionMajor);ZEPHYR_VERSION_MINOR=$(ZephyrVersionMinor);ZEPHYR_VERSION_PATCH=$(ZephyrVersionPatch)</ZephyrVersionDefines>
+  </PropertyGroup>
+  <ItemDefinitionGroup Condition="'$(ZephyrVersionDefines)'!=''">
+    <ClCompile>
+      <PreprocessorDefinitions>$(ZephyrVersionDefines);%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <ResourceCompile>
+      <PreprocessorDefinitions>$(ZephyrVersionDefines);%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ResourceCompile>
+  </ItemDefinitionGroup>
+
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <AdditionalIncludeDirectories>$(ZephyrSourceRoot);$(ZephyrRoot)third_party\enet\include;$(ZephyrRoot)third_party\enet;$(ZephyrRoot)third_party\glfw\include;$(ZephyrRoot)third_party\imgui;$(ZephyrRoot)third_party\imgui\backends;$(VcpkgInstalledDir)\$(VcpkgTriplet)\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>WIN32;_WINDOWS;WINVER=0x0601;_WIN32_WINNT=0x0601;_WIN32_IE=0x0601;NTDDI_VERSION=NTDDI_WIN7;NOMINMAX;WIN32_LEAN_AND_MEAN;_CRT_SECURE_NO_WARNINGS;_WINSOCK_DEPRECATED_NO_WARNINGS;_CRT_NONSTDC_NO_WARNINGS;UNICODE;_UNICODE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <!-- /MT: bundle the MSVC runtime so the exe runs on Windows 7 / Server 2012
+           without needing the VC++ Redistributable installed. -->
+      <RuntimeLibrary Condition="'$(Configuration)'=='Debug'">MultiThreadedDebug</RuntimeLibrary>
+      <RuntimeLibrary Condition="'$(Configuration)'!='Debug'">MultiThreaded</RuntimeLibrary>
+      <!-- NDEBUG is what makes the Release build a Release build: it compiles
+           out assert(), the ZEPHYR_DEV_BYPASS_GATE license-gate skip and the
+           security-integrity dev relax in UIManager.cpp / Application.cpp, and
+           the ZEPHYR_LICENSE_PUBLIC_KEY override in License.cpp. Its absence
+           was a shipped bypass; do not remove it. -->
+      <!-- OpenSSL error macros otherwise embed __FILE__ in the executable. The
+           numeric error and reason text remain; only the build-machine path is
+           omitted. This is OpenSSL's supported switch for that exact policy. -->
+      <PreprocessorDefinitions Condition="'$(Configuration)'!='Debug'">NDEBUG;OPENSSL_NO_FILENAMES;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <Link>
+      <AdditionalLibraryDirectories>$(VcpkgInstalledDir)\$(VcpkgTriplet)\lib;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+    </Link>
+  </ItemDefinitionGroup>
+
+  <PropertyGroup Condition="'$(Configuration)'=='Debug'">
+    <RuntimeLibrary>MultiThreadedDebug</RuntimeLibrary>
+    <DebugInformationFormat>ProgramDatabase</DebugInformationFormat>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)'!='Debug'">
+    <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
+    <DebugInformationFormat>None</DebugInformationFormat>
+  </PropertyGroup>
+
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <WarningLevel>Level4</WarningLevel>
+      <AdditionalOptions>/utf-8 /Zc:__cplusplus /permissive- /std:c++20 %(AdditionalOptions)</AdditionalOptions>
+      <SDLCheck>false</SDLCheck>
+      <MultiProcessorCompilation>true</MultiProcessorCompilation>
+      <TreatWarningAsError Condition="'$(ZephyrWarningsAsErrors)'=='true'">true</TreatWarningAsError>
+    </ClCompile>
+    <Link>
+      <!-- No PDB and no CodeView/RSDS record in Release: a CodeView path leaks
+           the build tree, and a shipped PDB hands over every function name and
+           line number for the license and integrity code (SECURITY_AUDIT.md
+           R12). The linker may still emit non-symbol LTCG and /Brepro records
+           in the PE debug-directory table. Debug keeps full symbols. -->
+      <GenerateDebugInformation Condition="'$(Configuration)' == 'Debug'">true</GenerateDebugInformation>
+      <GenerateDebugInformation Condition="'$(Configuration)' != 'Debug'">false</GenerateDebugInformation>
+    </Link>
+  </ItemDefinitionGroup>
+
+  <!-- Debug: fastest edit-build-debug cycle. /Od + /Ob0 keep incremental
+       compilation cheap, /Zi + ProgramDatabase keep full symbols, /RTC1
+       catches stack/_uninitialized errors, /FS serialises shared PDB writes
+       under /MP, incremental linking on, LTCG/WPO off (Release group below
+       owns those). --> 
+  <!-- /DEBUG:FULL is the default debug format; /DEBUG:FASTLINK was tried
+       and this toolset (v145) rejects it (LNK4315, falls back to FULL), so
+       no AdditionalOptions override is set here. -->
+  <ItemDefinitionGroup Condition="'$(Configuration)' == 'Debug'">
+    <ClCompile>
+      <Optimization>Disabled</Optimization>
+      <InlineFunctionExpansion>Disabled</InlineFunctionExpansion>
+      <!-- /RTC1 (basic runtime checks) goes through AdditionalOptions:
+           BasicRuntimeChecks=Default emits nothing in this toolset. -->
+      <AdditionalOptions>/RTC1 %(AdditionalOptions)</AdditionalOptions>
+      <SynchronizedPdb>true</SynchronizedPdb>
+    </ClCompile>
+    <Link>
+      <LinkIncremental>true</LinkIncremental>
+    </Link>
+  </ItemDefinitionGroup>
+
+  <!-- ===================================================================
+       Release hardening.
+
+       The shipped artifact is the one an attacker actually gets to read, so
+       Release is compiled to make a clean reconstruction as expensive as the
+       toolset allows. Debug is deliberately untouched: it is this project's
+       only verification path (no live account, no test runner for every
+       suite), and a Debug build that is hard to debug helps nobody.
+
+       What each layer buys, because the ordering matters more than the flags:
+
+       1. /GL on every first-party project + /LTCG at the link. Whole program
+          optimisation sees the whole program instead of one translation unit,
+          so it inlines across files, devirtualises what it can prove, and
+          folds the same template instantiations the linker would otherwise
+          keep separate. This is the single largest destroyer of function
+          boundaries: a reverse engineer gets no per-file seams and far fewer
+          call targets to name. It also enables /OPT:ICF to collapse identical
+          functions into one, which erases the address -> one function mapping
+          that a disassembler leans on.
+       2. /O2 with /Ob2, /Oi, /Oy, /GF, /Gy and /Zc:inline. /Oy omits frame
+          pointers; /GF pools identical literals; /Gy emits each function as
+          its own COMDAT so /OPT:REF can drop every function nothing reaches.
+          A clean controlled /Ob3 build compiled the same 25,487 functions but
+          grew the executable 13,974,528 -> 14,761,472 bytes (+5.63%) without
+          reducing any audited RTTI or semantic-string count. /Ob2 keeps the
+          cross-file inlining from /GL+/LTCG without paying that bloat.
+       3. /OPT:REF + /OPT:ICF at the link. Unreferenced code and data are
+          removed instead of shipped, so dead paths (debug helpers, unused
+          protocol branches, unreachable UI states) are not available to read.
+       4. /Brepro. No PE timestamp and a deterministic layout: two builds of the
+          same source are byte-identical, so a distributed binary cannot be
+          diffed against a build an attacker makes themselves to recover the
+          source revision, and the build machine's clock is not shipped.
+
+       Deliberately NOT enabled, each for a stated reason:
+         * /GR-. A controlled /GL+/LTCG probe showed it removes only the two
+           otherwise-unused user-class descriptors; MSVC still emits every
+           lambda/control-block descriptor used by std::function/shared_ptr,
+           plus exception descriptors. It would also break LuaManager's needed
+           checked casts. Refactoring that event dispatcher would therefore
+           change behaviour while leaving the material RTTI leakage intact.
+         * /fp:fast. Floating point is used by the pathfinder, the tile
+           renderer and the ping clock; changing rounding and contraction
+           semantics cannot be verified against a live server here (every
+           account is banned), and a silently different path cost is a bug
+           that would only appear in a world.
+         * Any enhanced instruction set above SSE2 (AVX2 and up). The product
+           runs on Windows VPS instances whose CPUs are not guaranteed to have
+           it; an illegal instruction is a worse outcome than a slightly larger
+           binary. x64's baseline already includes SSE2.
+         * UPX or any packer. It breaks Authenticode (the release is signed),
+           and a packed image unpacks itself in memory for anyone who asks; the
+           only thing it reliably defeats is an antivirus.
+       =================================================================== -->
+  <PropertyGroup Condition="'$(Configuration)' != 'Debug'">
+    <WholeProgramOptimization>true</WholeProgramOptimization>
+    <!-- /JMC only ever helps a debugger, and it inhibits some inlining. -->
+    <SupportJustMyCode>false</SupportJustMyCode>
+  </PropertyGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)' != 'Debug'">
+    <ClCompile>
+      <!-- Release is intentionally symbol-free. Keeping this in the
+           ClCompile item definition prevents MSVC from opening a shared PDB
+           while /MP compiles the UI and engine projects. -->
+      <DebugInformationFormat>None</DebugInformationFormat>
+      <WholeProgramOptimization>true</WholeProgramOptimization>
+      <Optimization>MaxSpeed</Optimization>
+      <FavorSizeOrSpeed>Speed</FavorSizeOrSpeed>
+      <IntrinsicFunctions>true</IntrinsicFunctions>
+      <OmitFramePointers>true</OmitFramePointers>
+      <StringPooling>true</StringPooling>
+      <FunctionLevelLinking>true</FunctionLevelLinking>
+      <SupportJustMyCode>false</SupportJustMyCode>
+      <!-- /GS is the MSVC default and stays on. /sdl promotes the SDL warning
+           set to errors and adds the stronger stack-layout checks; it is a
+           release-only hardening because it can reject vendored code that
+           never went through it. /guard:cf instruments indirect calls with
+           the CFG bitmap; the link side (/GUARD:CF) is below. Both were
+           validated against the vendored trees (enet, Lua, GLFW, ImGui)
+           before being made unconditional. -->
+      <SDLCheck>true</SDLCheck>
+      <AdditionalOptions>/guard:cf /Ob2 /Gw /Zc:inline /Brepro %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <Link>
+      <LinkTimeCodeGeneration>UseLinkTimeCodeGeneration</LinkTimeCodeGeneration>
+      <LinkIncremental>false</LinkIncremental>
+      <OptimizeReferences>true</OptimizeReferences>
+      <EnableCOMDATFolding>true</EnableCOMDATFolding>
+      <RandomizedBaseAddress>true</RandomizedBaseAddress>
+      <DataExecutionPrevention>true</DataExecutionPrevention>
+      <!-- /HIGHENTROPYVA is the x64 default with /DYNAMICBASE, but it is
+           stated explicitly so a future linker default change cannot silently
+           drop 64-bit ASLR entropy. -->
+      <AdditionalOptions>/GUARD:CF /HIGHENTROPYVA /Brepro %(AdditionalOptions)</AdditionalOptions>
+    </Link>
+    <!-- The librarian has to index the /GL objects, or the link cannot inline
+         across the library boundary and most of the win above evaporates. -->
+    <Lib>
+      <LinkTimeCodeGeneration>true</LinkTimeCodeGeneration>
+    </Lib>
+  </ItemDefinitionGroup>
+</Project>
+

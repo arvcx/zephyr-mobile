@@ -1,0 +1,8 @@
+interface:
+  display_name: "BotHax Lua Writer"
+  short_description: "Growtopia BotHax Lua scripting assistant"
+  brand_color: "#FC9445"
+  default_prompt: "Use $bothax-lua-script-writer to write or fix a Growtopia BotHax Lua script with exact documented APIs."
+
+policy:
+  allow_implicit_invocation: true
