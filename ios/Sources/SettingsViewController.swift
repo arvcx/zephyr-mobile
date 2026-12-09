@@ -5,7 +5,13 @@ import UIKit
 final class SettingsViewController: PageViewController {
     private let defaultsKey = "zephyr.ios.theme"
 
-    init(palette: Palette) { super(palette: palette) }
+    init(palette: Palette) {
+        super.init(palette: palette)
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -24,7 +30,7 @@ final class SettingsViewController: PageViewController {
                 let button = UIButton(type: .system)
                 button.setTitle(name.rawValue + (name == saved ? " ✓" : ""), for: .normal)
                 button.titleLabel?.font = .systemFont(ofSize: 13, weight: name == saved ? .semibold : .regular)
-                button.setTitle(name == saved ? palette.foreground : palette.muted, for: .normal)
+                button.setTitleColor(name == saved ? palette.foreground : palette.muted, for: .normal)
                 button.layer.cornerRadius = 10
                 button.layer.borderWidth = 1
                 button.layer.borderColor = (name == saved ? Theme.palette(for: name).accent : palette.border).cgColor

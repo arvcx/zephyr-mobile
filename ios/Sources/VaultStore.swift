@@ -116,7 +116,7 @@ final class VaultStore {
         do {
             let box = try AES.GCM.SealedBox(nonce: AES.GCM.Nonce(data: nonceBytes),
                                             ciphertext: rest.dropLast(tagLength),
-                                            tag: AES.GCM.Tag(rest.suffix(tagLength)))
+                                            tag: SymmetricKey(data: Data(rest.suffix(tagLength))))
             plain = try AES.GCM.open(box, using: key)
         } catch { throw VaultError.corrupt }
         guard let decoded = try? JSONDecoder().decode(VaultData.self, from: plain) else {
@@ -133,8 +133,9 @@ final class VaultStore {
         let key = try loadKey()
         let sealed = try AES.GCM.seal(plain, using: key)
         var output = Data(magic)
-        output.append(sealed.combined) // nonce || ciphertext || tag
-        try output.write(to: fileURL, options: [.atomic, .completeProtection])
+        guard let combined = sealed.combined else { throw VaultError.keyUnavailable }
+        output.append(combined) // nonce || ciphertext || tag
+        try output.write(to: fileURL, options: .atomic)
     }
 
     static func validate(_ data: VaultData) throws {

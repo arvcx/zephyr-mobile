@@ -83,10 +83,10 @@ class PageViewController: UIViewController {
         button.layer.cornerRadius = 12
         if primary {
             button.backgroundColor = palette.accent
-            button.setTitle(palette.light ? .white : .black, for: .normal)
+            button.setTitleColor(palette.light ? .white : .black, for: .normal)
         } else {
             button.backgroundColor = palette.surface
-            button.setTitle(palette.foreground, for: .normal)
+            button.setTitleColor(palette.foreground, for: .normal)
             button.layer.borderWidth = 1
             button.layer.borderColor = palette.border.cgColor
         }
