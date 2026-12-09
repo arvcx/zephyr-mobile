@@ -1,0 +1,78 @@
+# Zephyr iOS — build & install guide
+
+There is no download link until the app is signed. iOS refuses unsigned apps.
+This guide covers the three realistic paths, in order of effort.
+
+## Path A: Free sideload with Xcode (no developer account)
+
+If you have a Mac with Xcode 15+:
+
+1. Open `ios/Zephyr.xcodeproj` in Xcode.
+2. In the project settings under "Signing & Capabilities", choose your Apple ID
+   (the free one is enough; Xcode will create a personal development team).
+3. Connect your iPhone via USB, trust the computer, select it as the run
+   destination, and press Run (⌘R).
+4. On the iPhone, go to Settings → General → VPN & Device Management, trust
+   the developer profile that matches your Apple ID.
+5. The app installs and runs. Free personal teams expire after 7 days; reconnect
+   and re-run to refresh.
+
+This path needs no CI, no secrets, no $99/year. It is the fastest way to try
+the app on your own device.
+
+## Path B: TestFlight (needs Apple Developer $99/year)
+
+If you have a paid developer account:
+
+1. Add these four secrets to the GitHub repo
+   (Settings → Secrets and variables → Actions):
+   - `IOS_DEVELOPMENT_TEAM` — your 10-character Team ID from
+     developer.apple.com → Membership.
+   - `IOS_BUILD_CERTIFICATE_P12` — base64 of an .p12 export of your
+     "Apple Development" certificate (export from Keychain Access, include the
+     private key).
+   - `IOS_BUILD_CERTIFICATE_PASSWORD` — the password you set when exporting.
+   - `IOS_PROVISIONING_PROFILE` — base64 of a development .mobileprovision for
+     bundle id `com.arvcx.zephyr`.
+
+2. Push to `main`. The iOS job in `.github/workflows/build-mobile.yml` builds
+   an archive and exports an `.ipa` to the workflow run's artifacts.
+
+3. Upload the `.ipa` to App Store Connect (Transporter app or
+   `xcrun altool --upload-app`). Wait for processing, then add internal
+   testers.
+
+4. Install the TestFlight app on the iPhone, accept the invite, install Zephyr.
+
+TestFlight builds last 90 days and need a re-upload before they expire.
+
+## Path C: Enterprise / Ad-hoc distribution
+
+If you distribute to many devices without the App Store, you need an
+Enterprise developer account ($299/year, requires a D-U-N-S number) or an
+ad-hoc provisioning profile listing each device's UDID. The CI workflow can be
+extended to export with `method=enterprise` or `method=ad-hoc` instead of
+`development`; the secret setup is identical to Path B.
+
+## What the iOS app currently is
+
+The iOS front end is a **shell**, not a full port yet. It has the eight
+navigation destinations, six appearance themes, and an encrypted vault that
+mirrors the Android rules. The engine bridge (login, bot engine, automation,
+world rendering) is not ported to iOS; those pages state the gap honestly
+instead of showing empty success screens. The Android app is the feature-parity
+reference.
+
+## Build the Android APK instead
+
+The Android app is complete and builds locally:
+
+```powershell
+cd android
+$env:ANDROID_HOME='C:\android'
+.\gradlew.bat :app:assembleDebug -PzephyrLoginProbe=true -PzephyrFullBotProbe=true
+```
+
+The APK lands at `android/app/build/outputs/apk/debug/app-debug.apk`. The CI
+also publishes it as the `zephyr-android-debug` artifact on every push to
+`main`.
