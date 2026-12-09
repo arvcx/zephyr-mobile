@@ -45,59 +45,28 @@ jobs:
           if-no-files-found: error
 
   ios:
-    name: iOS IPA
+    name: iOS IPA (unsigned, TrollStore-ready)
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
 
-      - name: Check signing secrets
-        id: signing
-        env:
-          IOS_DEVELOPMENT_TEAM: ${{ secrets.IOS_DEVELOPMENT_TEAM }}
-          IOS_BUILD_CERTIFICATE_P12: ${{ secrets.IOS_BUILD_CERTIFICATE_P12 }}
-          IOS_BUILD_CERTIFICATE_PASSWORD: ${{ secrets.IOS_BUILD_CERTIFICATE_PASSWORD }}
-          IOS_PROVISIONING_PROFILE: ${{ secrets.IOS_PROVISIONING_PROFILE }}
-        run: |
-          if [ -z "$IOS_DEVELOPMENT_TEAM" ] || [ -z "$IOS_BUILD_CERTIFICATE_P12" ] || \
-             [ -z "$IOS_BUILD_CERTIFICATE_PASSWORD" ] || [ -z "$IOS_PROVISIONING_PROFILE" ]; then
-            echo "configured=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::iOS signing secrets are not configured; the IPA job is skipped. Add IOS_DEVELOPMENT_TEAM, IOS_BUILD_CERTIFICATE_P12, IOS_BUILD_CERTIFICATE_PASSWORD and IOS_PROVISIONING_PROFILE to build an .ipa."
-          else
-            echo "configured=true" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Install signing certificate and profile
-        if: steps.signing.outputs.configured == 'true'
-        env:
-          IOS_BUILD_CERTIFICATE_P12: ${{ secrets.IOS_BUILD_CERTIFICATE_P12 }}
-          IOS_BUILD_CERTIFICATE_PASSWORD: ${{ secrets.IOS_BUILD_CERTIFICATE_PASSWORD }}
-          IOS_PROVISIONING_PROFILE: ${{ secrets.IOS_PROVISIONING_PROFILE }}
-        run: |
-          KEYCHAIN="$RUNNER_TEMP/build.keychain"
-          security create-keychain -p "" "$KEYCHAIN"
-          security set-keychain-settings -lut 21600 "$KEYCHAIN"
-          security unlock-keychain -p "" "$KEYCHAIN"
-          echo "$IOS_BUILD_CERTIFICATE_P12" | base64 --decode > "$RUNNER_TEMP/build.p12"
-          security import "$RUNNER_TEMP/build.p12" -k "$KEYCHAIN" -P "$IOS_BUILD_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
-          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "" "$KEYCHAIN"
-          security list-keychains -d user -s "$KEYCHAIN"
-          mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
-          echo "$IOS_PROVISIONING_PROFILE" | base64 --decode > "$HOME/Library/MobileDevice/Provisioning Profiles/build.mobileprovision"
-
-      - name: Build the IPA
-        if: steps.signing.outputs.configured == 'true'
+      - name: Build the unsigned IPA
         working-directory: ios
         run: |
           xcodebuild -project Zephyr.xcodeproj -scheme Zephyr -configuration Release \
             -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/Zephyr.xcarchive" \
-            DEVELOPMENT_TEAM="${{ secrets.IOS_DEVELOPMENT_TEAM }}" archive
-          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/Zephyr.xcarchive" \
-            -exportPath "$RUNNER_TEMP/ipa" -exportOptionsPlist ExportOptions.plist
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY= \
+            DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= \
+            archive
+          mkdir -p "$RUNNER_TEMP/Payload"
+          cp -R "$RUNNER_TEMP/Zephyr.xcarchive/Products/Applications/Zephyr.app" "$RUNNER_TEMP/Payload/"
+          cd "$RUNNER_TEMP"
+          zip -qry Zephyr-unsigned.ipa Payload
+          echo "IPA_PATH=$RUNNER_TEMP/Zephyr-unsigned.ipa" >> "$GITHUB_ENV"
 
       - name: Upload IPA
-        if: steps.signing.outputs.configured == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: zephyr-ios-release
-          path: ${{ runner.temp }}/ipa/*.ipa
+          name: zephyr-ios-unsigned
+          path: ${{ env.IPA_PATH }}
           if-no-files-found: error

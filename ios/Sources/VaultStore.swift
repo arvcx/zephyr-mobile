@@ -1,8 +1,6 @@
 import Foundation
 import CryptoKit
 import Security
-
-/// App-private, Keychain-backed vault for the iOS front end. Mirrors
 /// android/app/src/main/java/com/zephyr/mobile/VaultStore.kt: the fleet is
 /// encrypted with an AES-GCM key held in the Keychain (ThisDeviceOnly,
 /// after-first-unlock), written atomically, and a missing or corrupt key never
