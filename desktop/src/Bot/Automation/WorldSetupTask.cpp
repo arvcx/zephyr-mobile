@@ -80,6 +80,32 @@ bool ownsLock(const game::Tile& tile, uint16_t item, int32_t userId) {
            tile.objectData == static_cast<uint32_t>(userId);
 }
 
+/// The local bot may edit an occupied setup tile when the lock covering it
+/// (its own or the one it points at through `parent`) grants it access.
+/// A tile with no lock above it answers for nobody: the caller then fails
+/// with the clear "clear the setup tiles" message.
+bool botMayEdit(const game::World& world, int32_t x, int32_t y, uint32_t accessUid) {
+    if (accessUid == 0) return false;
+    return world.hasLockAccess(x, y, accessUid);
+}
+
+/// A non-team player standing on or next to a setup tile is never broken:
+/// wait for them to move instead.
+bool strangerNear(const game::PlayerManager& players, int32_t x, int32_t y,
+                  uint32_t localUid, const std::vector<uint32_t>& teamBotIds) {
+    for (const auto* player : players.snapshot()) {
+        if (player == nullptr || player->isLocal) continue;
+        if (player->userId > 0 &&
+            (player->userId == static_cast<int32_t>(localUid) ||
+             std::find(teamBotIds.begin(), teamBotIds.end(),
+                       static_cast<uint32_t>(player->userId)) != teamBotIds.end())) {
+            continue;
+        }
+        if (std::max(std::abs(player->x - x), std::abs(player->y - y)) <= 1) return true;
+    }
+    return false;
+}
+
 game::Tile tileSnapshot(const game::World& world, int32_t x, int32_t y) {
     const auto guard = world.readGuard();
     return world.tileAt(x, y);
@@ -112,7 +138,13 @@ core::Status WorldSetupTask::start(Bot& bot) {
         (!bot.hasWorld() || bot.localPlayer() == nullptr)) {
         return Error(ErrorCode::BOT_NO_WORLD, "Join the destination world before enabling world setup");
     }
-    if (plan_.needsStorage() &&
+    // A bot that already carries the supplies does not need a storage world.
+    // Refusing the start anyway is what made a jammer sitting in the bag look
+    // like the setup "refusing to place it".
+    const bool carriesSupplies =
+        (!plan_.placeSmallLock() || bot.inventory().has(kSetupSmallLock)) &&
+        (!plan_.jammer || bot.inventory().countOf(kSetupSignalJammer) == 1);
+    if (plan_.needsStorage() && !carriesSupplies &&
         (!validStorage(plan_.storage) || (!plan_.randomWorld &&
          worldName(plan_.storage) == worldName(bot.world().name())))) {
         return Error(ErrorCode::INVALID_ARGUMENT, "Enter a different Storage World as WORLD or WORLD|DOORID");
@@ -142,6 +174,10 @@ core::Status WorldSetupTask::start(Bot& bot) {
     dropSent_ = false;
     placeSent_ = false;
     stopped_ = false;
+    clearPunches_ = 0;
+    strangerLogged_ = false;
+    jammerPunchStage_ = 0;
+    jammerPunchRetries_ = 0;
     bot.setWorldSearchActive(plan_.randomWorld && destination_.empty());
     return Status::ok();
 }
@@ -456,6 +492,58 @@ TaskState WorldSetupTask::install(Bot& bot, uint64_t now) {
     const auto [id, x, y] = supplies_[supplyIndex_];
     const auto& world = bot.world().world();
     const auto existing = world.tileAt(x, y).foreground;
+    // The jammer needs one punch after placement to be "idupin" (activated).
+    // A tile that already carries the jammer is either this pass's placement
+    // echoing back or one the plan placed before the task started; either way
+    // the block exists, so the only step left is the activation punch. The
+    // echo is also what clears `placeSent_`: leaving it set here is what made
+    // the task wait for a confirmation that had already arrived.
+    if (id == kSetupSignalJammer && existing == id) {
+        const auto tile = tileSnapshot(world, x, y);
+        if (tile.isOn()) {
+            jammerPunchStage_ = 2;
+            retryAt_ = 0;
+            placeSent_ = false;
+            ++supplyIndex_;
+            deadline_ = now + kSetupTimeout;
+            return TaskState::Waiting;
+        }
+        placeSent_ = false;
+        if (jammerPunchStage_ >= 2) {
+            // Given up on activation: the tile stays placed.
+            ++supplyIndex_;
+            deadline_ = now + kSetupTimeout;
+            return TaskState::Waiting;
+        }
+        if (now < retryAt_) return TaskState::Waiting;
+        const auto* player = bot.localPlayer();
+        if (!player) return TaskState::Waiting;
+        const int32_t dx = std::abs(player->x - x), dy = std::abs(player->y - y);
+        if (std::max(dx, dy) != 1) {
+            const auto route = routeNear(bot, x, y);
+            return route.empty() ? TaskState::Waiting : moveNear(bot, route);
+        }
+        const auto punched = bot.punch(x, y, false);
+        if (pacedOut(punched)) {
+            if (++jammerPunchRetries_ <= 3) return TaskState::Waiting;
+            jammerPunchStage_ = 2;
+            return TaskState::Waiting;
+        }
+        if (!punched.isOk()) {
+            jammerPunchStage_ = 2;
+            return TaskState::Waiting;
+        }
+        if (++jammerPunchRetries_ > 2) {
+            // The activation flag never echoed back. The block is already
+            // placed, so this is not a failure: stop punching it and move on
+            // rather than hammering it every few seconds.
+            jammerPunchStage_ = 2;
+            return TaskState::Waiting;
+        }
+        jammerPunchStage_ = 1;
+        retryAt_ = now + kActionConfirmMs;
+        return TaskState::Waiting;
+    }
     if (existing == id) {
         ++supplyIndex_;
         placeSent_ = false;
@@ -523,14 +611,80 @@ TaskState WorldSetupTask::update(Bot& bot, uint64_t now) {
             }
         }
         if (doorX < 0) return fail(bot, "White Door not found");
-        const std::array wanted{Supply{kSetupSmallLock, doorX - 1, doorY - 1},
-                                Supply{kSetupSignalJammer, doorX, doorY - 1}};
+        // The owner's layout, in the order it is installed: the Small Lock sits
+        // directly above the White Door, the Signal Jammer beside the lock, and
+        // the jammer is punched afterwards to switch it on. A lock or jammer
+        // already standing on a neighbouring tile is ADOPTED rather than
+        // duplicated — placing them by hand before enabling the task is the
+        // normal way to run it, and the old fixed diagonal looked past them.
+        int32_t lockX = doorX, lockY = doorY - 1;
+        if (!(world.inBounds(lockX, lockY) &&
+              world.tileAt(lockX, lockY).foreground == kSetupSmallLock)) {
+            const std::array candidates{PathNode{doorX - 1, doorY - 1},
+                                        PathNode{doorX + 1, doorY - 1},
+                                        PathNode{doorX - 1, doorY},
+                                        PathNode{doorX + 1, doorY}};
+            for (const auto& candidate : candidates) {
+                if (!world.inBounds(candidate.x, candidate.y) ||
+                    world.tileAt(candidate.x, candidate.y).foreground != kSetupSmallLock) {
+                    continue;
+                }
+                lockX = candidate.x;
+                lockY = candidate.y;
+                break;
+            }
+        }
+        const auto sideUsable = [&](int32_t x, int32_t y) {
+            if (!world.inBounds(x, y)) return false;
+            const auto foreground = world.tileAt(x, y).foreground;
+            return foreground == 0 || foreground == kSetupSignalJammer;
+        };
+        const int32_t jammerX = sideUsable(lockX - 1, lockY) ? lockX - 1
+                                : sideUsable(lockX + 1, lockY) ? lockX + 1
+                                                               : lockX - 1;
+        const std::array wanted{Supply{kSetupSmallLock, lockX, lockY},
+                                Supply{kSetupSignalJammer, jammerX, lockY}};
+        const auto* player = bot.localPlayer();
+        const uint32_t accessUid = player != nullptr && player->userId > 0
+            ? static_cast<uint32_t>(player->userId) : 0;
         for (const auto& supply : wanted) {
             if (!(supply.id == kSetupSmallLock ? plan_.placeSmallLock() : plan_.jammer)) continue;
             if (!world.inBounds(supply.x, supply.y)) return fail(bot, "setup tile is outside the world");
             const auto existing = world.tileAt(supply.x, supply.y).foreground;
-            if (existing == supply.id) continue;
-            if (existing != 0) return fail(bot, "clear the setup tiles by the White Door first");
+            if (existing == supply.id) {
+                if (supply.id == kSetupSignalJammer && !world.tileAt(supply.x, supply.y).isOn()) {
+                    // Placed but not activated: punch it once ("idupin jammer").
+                    supplies_.push_back(supply);
+                    phase_ = Phase::Install;
+                    deadline_ = now + kSetupTimeout;
+                    return TaskState::Waiting;
+                }
+                continue;
+            }
+            if (existing != 0) {
+                // Team-aware obstacle handling: punch the block only when the
+                // local bot's lock access says it may edit the tile. A stranger
+                // standing on or next to the tile is never broken.
+                if (strangerNear(bot.players(), supply.x, supply.y, accessUid, plan_.teamBotIds)) {
+                    if (!strangerLogged_) {
+                        bot.logGame("World setup: a non-team player is on the setup tiles; "
+                                    "waiting for them to move.");
+                        strangerLogged_ = true;
+                    }
+                    if (now >= deadline_) return fail(bot, "clear the setup tiles by the White Door first");
+                    return TaskState::Waiting;
+                }
+                const bool mayEdit = botMayEdit(world, supply.x, supply.y, accessUid);
+                if (!mayEdit || clearPunches_ >= 8) {
+                    return fail(bot, "clear the setup tiles by the White Door first");
+                }
+                ++clearPunches_;
+                const auto punched = bot.punch(supply.x, supply.y, false);
+                if (pacedOut(punched)) return TaskState::Waiting;
+                if (!punched.isOk()) return fail(bot, punched.error().toString());
+                retryAt_ = now + kActionConfirmMs;
+                return TaskState::Waiting;
+            }
             supplies_.push_back(supply);
         }
         if (supplies_.empty()) return runWork(bot);
@@ -564,6 +718,10 @@ void WorldSetupTask::stop(Bot& bot) {
     if (phase_ == Phase::JoinTeam) bot.stopRetryingAutomationWarp(destination_);
     stopped_ = true;
     lease_.reset();
+    clearPunches_ = 0;
+    strangerLogged_ = false;
+    jammerPunchStage_ = 0;
+    jammerPunchRetries_ = 0;
     bot.setWorldSetupSupplyFilter(false);
     bot.setWorldSearchActive(false);
 }

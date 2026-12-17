@@ -34,8 +34,11 @@ Edition requiredEdition(Feature feature) noexcept {
     case Feature::Core:
     case Feature::Scripting:
     case Feature::SingleBot:
-        return Edition::Free;
+    // Owner decision (mobile): every automation feature is usable with any
+    // active license, whatever its edition — an inactive license still
+    // refuses everything via the license gate, not the edition check.
     case Feature::Automation:
+        return Edition::Free;
     case Feature::WorldViewer:
     case Feature::ItemDatabase:
         return Edition::Pro;

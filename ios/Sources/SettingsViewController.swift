@@ -5,7 +5,7 @@ import UIKit
 final class SettingsViewController: PageViewController {
     private let defaultsKey = "zephyr.ios.theme"
 
-    init(palette: Palette) {
+    override init(palette: Palette) {
         super.init(palette: palette)
     }
 

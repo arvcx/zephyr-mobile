@@ -64,6 +64,13 @@ namespace zephyr::bot {
 /// idempotent.
 [[nodiscard]] std::string canonicalProviderRecord(const BotCredentials::ProviderToken& provider);
 
+/// The identity of a stored credential: the account's own token, with a provider
+/// record reduced to the token it carries. Two records for one account (a bare
+/// ltoken and a full MAC:RID:WK record) share an identity even though their text
+/// differs, which is what makes a duplicate detectable across import shapes.
+/// A text that is not a provider record is its own identity.
+[[nodiscard]] std::string tokenIdentity(std::string_view text);
+
 /// Parses any accepted shape in `out.ltoken` (or an already-parsed provider
 /// struct) and rewrites `out.ltoken` to canonical form; idempotent.
 /// Platform is preserved as parsed: compact "4" stays "4", official empty stays

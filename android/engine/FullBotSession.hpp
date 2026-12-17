@@ -6,6 +6,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
 
@@ -39,6 +40,23 @@ public:
     [[nodiscard]] State state() const noexcept { return state_.load(); }
     [[nodiscard]] int error() const noexcept { return error_.load(); }
     bool requestWarp(std::string_view world);
+    // User-driven walking (WorldView double-tap pathfind + move buttons):
+    // consumed on the worker between commands and tick, like farm/warp.
+    bool requestWalkPath(int32_t x, int32_t y);
+    bool requestStopWalk();
+    [[nodiscard]] bool walking() const { return bot_.walking(); }
+    // Inventory actions (drop/trash/wear/refresh-bag), consumed on the
+    // worker like farm/warp so the Bot is only touched from its own thread.
+    // kind: 0 drop, 1 trash, 2 wear, 3 refreshItemData.
+    bool requestInvAction(int kind, uint16_t itemId, uint32_t count, size_t slot);
+    [[nodiscard]] int takeInvActionResult() { return invActionResult_.exchange(-1); }
+    // Dialog / tile actions (punch/wrench), consumed on the worker like
+    // farm/warp/inventory so the Bot is only touched from its own thread.
+    // kind: 0 punch(x,y), 1 wrench tile(x,y), 2 wrenchPlayer(netId=x).
+    bool requestTileAction(int kind, int32_t x, int32_t y);
+    [[nodiscard]] int takeTileActionResult() { return tileActionResult_.exchange(-1); }
+    bool requestDialogReply(uint64_t sequence, std::string fields);
+    [[nodiscard]] int takeDialogReplyResult() { return dialogActionResult_.exchange(-1); }
     bool requestFarm(bool start, int seedId);
     [[nodiscard]] int farmStatus() const noexcept { return farmStatus_.load(); }
     [[nodiscard]] int farmError() const noexcept { return farmError_.load(); }
@@ -49,6 +67,10 @@ public:
     [[nodiscard]] int warpResult() const { return warpCommands_.result(); }
     [[nodiscard]] bot::BotState botState() const noexcept;
     [[nodiscard]] std::string authenticatedLtoken() const;
+    /// The Bot this session drives. Only valid while the session object lives;
+    /// scripting pins it by binding to this pointer and stops on endSession().
+    [[nodiscard]] bot::Bot* bot() noexcept { return &bot_; }
+    [[nodiscard]] uint32_t botId() const noexcept { return bot_.id(); }
 
 private:
     bool allowed() const noexcept;
@@ -58,6 +80,21 @@ private:
     bot::Bot bot_;
     WorldCommandQueue warpCommands_;
     struct FarmCommand { bool start; int seedId; };
+    struct WalkCommand { bool stop; int32_t x; int32_t y; };
+    struct InvAction { int kind; uint16_t itemId; uint32_t count; size_t slot; };
+    std::mutex invMutex_;
+    std::optional<InvAction> pendingInv_;
+    std::atomic<int> invActionResult_{-1};
+    struct TileAction { int kind; int32_t x; int32_t y; };
+    struct DialogReply { uint64_t sequence; std::string fields; };
+    std::mutex tileMutex_;
+    std::optional<TileAction> pendingTile_;
+    std::atomic<int> tileActionResult_{-1};
+    std::mutex dialogMutex_;
+    std::optional<DialogReply> pendingDialogReply_;
+    std::atomic<int> dialogActionResult_{-1};
+    std::mutex walkMutex_;
+    std::optional<WalkCommand> pendingWalk_;
     std::mutex farmMutex_;
     std::optional<FarmCommand> pendingFarm_;
     std::atomic<int> farmStatus_{0};

@@ -104,9 +104,10 @@ public:
 
     /// Stable, non identifying machine fingerprint used to bind licenses.
     [[nodiscard]] static std::string machineId();
+
 #if defined(__ANDROID__)
-    /// Initializes the Android-scoped machine ID once from Settings.Secure.ANDROID_ID.
-    /// A missing or changed ID fails closed; no process-global constant is used.
+    /// Seeds the fingerprint from the framework Android ID instead of the
+    /// Windows registry/volume/CPUID signals (mobile snapshot adaptation).
     static bool initializeAndroidMachineId(std::string_view androidId);
 #endif
 

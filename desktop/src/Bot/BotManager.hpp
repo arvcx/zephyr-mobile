@@ -192,6 +192,11 @@ public:
 private:
     friend struct BotManagerTestAccess;
     core::Status checkProxyForLogin(const BotPtr& bot);
+    /// Decrypts each token bot's stored credential once, so the duplicate-token
+    /// check in create() does not pay that cost once per import line. The caller
+    /// holds `mutex_`.
+    void ensureTokenIdentities();
+
     core::Result<uint32_t> create(const BotConfig& config, std::string_view ltoken);
     void attach(Bot& bot);
     core::Result<BotPtr> prepareProxy(uint32_t botId, bool reconnecting = false);
@@ -225,6 +230,13 @@ private:
     mutable std::mutex mutex_;
     mutable std::mutex saveMutex_;
     std::vector<BotPtr> bots_;
+    /// Bot id -> the identity of the token it was created with (`tokenIdentity`,
+    /// so a bare ltoken and a full record for one account share a key). Erased by
+    /// id rather than by identity, so a refreshed ltoken cannot leave an entry
+    /// behind that rejects a re-import of the old one. Filled lazily by
+    /// ensureTokenIdentities() and on every create() that carries a token.
+    std::unordered_map<uint32_t, std::string> tokenIdentityByBot_;
+    bool tokenIdentitiesLoaded_ = false;
     std::atomic<uint32_t> nextId_{1};
     std::thread ticker_;
     std::atomic<bool> ticking_{false};

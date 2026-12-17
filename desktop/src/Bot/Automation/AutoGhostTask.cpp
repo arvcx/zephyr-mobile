@@ -177,10 +177,34 @@ TaskState AutoGhostTask::shoot(Bot& bot, const game::Npc& ghost, uint64_t now, u
     }
     if(now<shotAt_) return TaskState::Waiting;
     const auto* player=bot.localPlayer();
+    if (!player) return fail(bot,"Local player disappeared while aiming.");
     const bool anchored=state_.phase==GhostHuntPhase::Placing || state_.phase==GhostHuntPhase::Arming || state_.phase==GhostHuntPhase::Capturing;
-    if (!player || (anchored && (player->x!=state_.jarX || player->y!=state_.jarY-1)))
+    if (anchored && (player->x!=state_.jarX || player->y!=state_.jarY-1)) {
+        // A server position echo can correct the optimistic walk model right
+        // after placement, and a contact slowing can nudge one tile. Walking
+        // back is what a person does; quitting here threw away the jar (live log
+        // 13:03:24: "Player moved away" 0.25 s after the jar was confirmed while
+        // the model still stood on the stance). Only a genuine departure ends it.
+        const int32_t offX=std::abs(player->x-state_.jarX);
+        const int32_t offY=std::abs(player->y-(state_.jarY-1));
+        if (offX+offY<=2 && now>=walkAt_) {
+            walkAt_=now+250;
+            static_cast<void>(bot.walkTo(state_.jarX,state_.jarY-1));
+            return TaskState::Waiting;
+        }
+        bot.log(core::LogLevel::Info,"AutoGhost stance: player=%d,%d jar=%d,%d",player->x,player->y,state_.jarX,state_.jarY);
         return fail(bot,"Player moved away from the armed jar; stopping to avoid wasting more jars.");
-    const auto result=bot.punch(static_cast<int32_t>(position->first/32.0f),static_cast<int32_t>(position->second/32.0f),false);
+    }
+    const int32_t aimX=static_cast<int32_t>(position->first/32.0f);
+    const int32_t aimY=static_cast<int32_t>(position->second/32.0f);
+    // A punch beyond the server's reach is answered with a refusal and still
+    // spends the shared tile pacer, so it buys nothing. The caller walks toward
+    // the new stance; keep the shot clock free for when the ghost is in reach.
+    // The live log showed 12-14 such wasted aims per attempt.
+    if (!bot.inPunchReach(aimX,aimY)) {
+        return TaskState::Waiting;
+    }
+    const auto result=bot.punch(aimX,aimY,false);
     shotAt_=now+settings_.shotIntervalMs;
     if (pacedOut(result)) return TaskState::Waiting;
     if (!result.isOk()) {
@@ -376,16 +400,32 @@ TaskState AutoGhostTask::update(Bot& bot, uint64_t now) {
             phase(bot,GhostHuntPhase::Searching,seen?"Ghost detected; waiting for a fresh, reachable jar position.":"Waiting for standard ghost NPC data from this world.");
             nextAction_=now+250; return TaskState::Waiting;
         }
-        state_.target=nearest->id; deadline_=now+30000;
+        state_.target=nearest->id; deadline_=now+30000; pursuitExtensions_=0;
         shotsBefore_=state_.shots; outOfRange_=invalidAim_=0; shotAt_=0; walkAt_=0;
         phase(bot,GhostHuntPhase::Approaching,"Following and shooting a ghost toward a supported jar position.");
     }
     const auto target=std::ranges::find_if(npcs,[&](const auto& npc){return state_.target && npc.id==*state_.target && npc.type==game::npcType::kGhost;});
     if (state_.phase==GhostHuntPhase::Approaching) {
         const auto site=target==npcs.end()?std::nullopt:captureSite(bot.world().world(),*target,positionTime);
-        if (!site || now>=deadline_) {
+        if (!site) {
             if(state_.target) retryAfter_[*state_.target]=now+3000;
             state_.target.reset(); bot.stopWalk(); phase(bot,GhostHuntPhase::Searching,"Ghost moved into inaccessible terrain; waiting for a reachable target.");
+            return TaskState::Waiting;
+        }
+        if (now>=deadline_) {
+            // A reachable site exists, so this is "the lure did not get the
+            // ghost close in time", not inaccessible terrain. The first timer
+            // used to abandon a target that was still being pulled (live log:
+            // 30 s of landed shots followed by the misleading message); give a
+            // working lure two bounded extensions, then reselect.
+            if (state_.shots>shotsBefore_ && pursuitExtensions_<2) {
+                ++pursuitExtensions_; deadline_=now+15000;
+                phase(bot,GhostHuntPhase::Approaching,"Still luring the ghost toward a supported jar position.");
+                return TaskState::Waiting;
+            }
+            if(state_.target) retryAfter_[*state_.target]=now+3000;
+            state_.target.reset(); bot.stopWalk();
+            phase(bot,GhostHuntPhase::Searching,"Could not lure the ghost into a supported jar position in time; waiting for another target.");
             return TaskState::Waiting;
         }
         state_.jarX=site->x; state_.jarY=site->y;

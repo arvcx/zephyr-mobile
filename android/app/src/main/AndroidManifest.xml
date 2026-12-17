@@ -3,12 +3,31 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
-    <application android:icon="@drawable/zephyr_logo" android:label="Zephyr" android:theme="@android:style/Theme.Material.NoActionBar" android:allowBackup="false" android:supportsRtl="true">
+    <!-- Held by BotForegroundService only while a bot session is live, so
+         Doze/battery savers cannot freeze the bot tick thread mid-farm. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK"/>
+    <!-- Floating bot panel over other apps (Growtopia included). Requested
+         explicitly from the Bots screen; never assumed. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
+    <!-- The license server is plain HTTP on the same URL the desktop client
+         uses (http://13.55.183.221). Android 9+ blocks cleartext by default,
+         which would turn every activation into a connection error. Game login
+         and the licence fallback stay on TLS. -->
+    <application android:icon="@drawable/zephyr_logo" android:label="Zephyr" android:theme="@android:style/Theme.Material.NoActionBar" android:allowBackup="false" android:usesCleartextTraffic="true" android:supportsRtl="true">
         <service android:name=".BotForegroundService" android:exported="false" android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Maintaining user-started bot connections and automation" />
         </service>
-        <activity android:name=".MainActivity" android:exported="true" android:screenOrientation="portrait">
+        <service android:name=".OverlayService" android:exported="false" />
+        <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask" android:screenOrientation="portrait">
             <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+            <!-- Growtopia sign-in redirects here with grow://?token=...; the
+                 WebView flow cannot finish in-app because Google blocks it. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="grow"/>
+            </intent-filter>
         </activity>
     </application>
 </manifest>

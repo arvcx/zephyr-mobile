@@ -117,7 +117,7 @@ void SecurityIntegrity::setDevelopmentRelaxed(bool relaxed) {
     g_relaxed.store(relaxed, std::memory_order_relaxed);
 }
 
-[[clang::annotate("obf: mba(prob=60), bcf(prob=25)")]]
+[[clang::annotate("obf: mba(prob=60), bcf(prob=25), adec(prob=50,strength=2)")]]
 void SecurityIntegrity::evaluate() {
 #if defined(_WIN32)
     if (g_relaxed.load(std::memory_order_relaxed)) {

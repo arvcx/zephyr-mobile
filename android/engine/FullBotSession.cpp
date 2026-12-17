@@ -1,4 +1,5 @@
 #include "FullBotSession.hpp"
+#include "ScriptHost.hpp"
 #include "TokenRecovery.hpp"
 
 #include <algorithm>
@@ -52,6 +53,10 @@ bool FullBotSession::start() {
     cancel_.store(false);
     warpCommands_.clear();
     { std::lock_guard lock(farmMutex_); pendingFarm_.reset(); }
+    { std::lock_guard lock(walkMutex_); pendingWalk_.reset(); }
+    { std::lock_guard lock(invMutex_); pendingInv_.reset(); invActionResult_.store(-1); }
+    { std::lock_guard lock(tileMutex_); pendingTile_.reset(); tileActionResult_.store(-1); }
+    { std::lock_guard lock(dialogMutex_); pendingDialogReply_.reset(); dialogActionResult_.store(-1); }
     farmStatus_.store(0); farmError_.store(0);
     error_.store(0);
     {
@@ -84,6 +89,10 @@ void FullBotSession::stop() {
     if (worker_.joinable()) worker_.join();
     warpCommands_.clear();
     { std::lock_guard lock(farmMutex_); pendingFarm_.reset(); }
+    { std::lock_guard lock(walkMutex_); pendingWalk_.reset(); }
+    { std::lock_guard lock(invMutex_); pendingInv_.reset(); invActionResult_.store(-1); }
+    { std::lock_guard lock(tileMutex_); pendingTile_.reset(); tileActionResult_.store(-1); }
+    { std::lock_guard lock(dialogMutex_); pendingDialogReply_.reset(); dialogActionResult_.store(-1); }
     farmStatus_.store(0);
     state_.store(State::Stopped);
 }
@@ -127,6 +136,46 @@ bool FullBotSession::requestFarm(bool start, int seedId) {
 bool FullBotSession::requestWarp(std::string_view world) {
     if (state_.load() != State::Online || cancel_.load()) return false;
     return warpCommands_.submit(world);
+}
+
+bool FullBotSession::requestWalkPath(int32_t x, int32_t y) {
+    if (state_.load() != State::Online || cancel_.load()) return false;
+    std::lock_guard lock(walkMutex_);
+    pendingWalk_ = WalkCommand{false, x, y};
+    return true;
+}
+
+bool FullBotSession::requestStopWalk() {
+    std::lock_guard lock(walkMutex_);
+    pendingWalk_ = WalkCommand{true, 0, 0};
+    return true;
+}
+
+bool FullBotSession::requestInvAction(int kind, uint16_t itemId, uint32_t count, size_t slot) {
+    if (state_.load() != State::Online || cancel_.load()) return false;
+    if (kind < 0 || kind > 3) return false;
+    std::lock_guard lock(invMutex_);
+    pendingInv_ = InvAction{kind, itemId, count, slot};
+    invActionResult_.store(-2);
+    return true;
+}
+
+bool FullBotSession::requestTileAction(int kind, int32_t x, int32_t y) {
+    if (state_.load() != State::Online || cancel_.load()) return false;
+    if (kind < 0 || kind > 2) return false;
+    std::lock_guard lock(tileMutex_);
+    pendingTile_ = TileAction{kind, x, y};
+    tileActionResult_.store(-1);
+    return true;
+}
+
+bool FullBotSession::requestDialogReply(uint64_t sequence, std::string fields) {
+    if (state_.load() != State::Online || cancel_.load()) return false;
+    if (sequence == 0) return false;
+    std::lock_guard lock(dialogMutex_);
+    pendingDialogReply_ = DialogReply{sequence, std::move(fields)};
+    dialogActionResult_.store(-1);
+    return true;
 }
 
 bot::BotState FullBotSession::botState() const noexcept {
@@ -262,7 +311,56 @@ void FullBotSession::run() noexcept {
                     const auto result = bot_.warp(*world, false);
                     warpCommands_.complete(result.isOk() ? 0 : static_cast<int>(result.error().code()));
                 }
-                bot_.tick(monotonicMs());
+                {
+                    std::optional<WalkCommand> walk;
+                    { std::lock_guard lock(walkMutex_); walk = std::move(pendingWalk_); pendingWalk_.reset(); }
+                    if (walk && !cancel_.load()) {
+                        if (walk->stop) bot_.stopWalk();
+                        else static_cast<void>(bot_.walkPath(walk->x, walk->y));
+                    }
+                }
+                {
+                    std::optional<InvAction> inv;
+                    { std::lock_guard lock(invMutex_); inv = std::move(pendingInv_); pendingInv_.reset(); }
+                    if (inv && !cancel_.load()) {
+                        core::Status result;
+                        switch (inv->kind) {
+                            case 0: result = bot_.dropFromInventory(inv->itemId, inv->count); break;
+                            case 1: result = bot_.trash(inv->itemId, inv->count); break;
+                            case 2: result = bot_.wear(inv->itemId, inv->slot); break;
+                            default: result = bot_.refreshItemData(); break;
+                        }
+                        invActionResult_.store(result.isOk() ? 0 : static_cast<int>(result.error().code()));
+                    }
+                }
+                {
+                    std::optional<TileAction> tile;
+                    { std::lock_guard lock(tileMutex_); tile = std::move(pendingTile_); pendingTile_.reset(); }
+                    if (tile && !cancel_.load()) {
+                        core::Status result;
+                        switch (tile->kind) {
+                            case 0: result = bot_.punch(tile->x, tile->y); break;
+                            case 1: result = bot_.wrench(tile->x, tile->y); break;
+                            default: result = bot_.wrenchPlayer(static_cast<uint32_t>(tile->x)); break;
+                        }
+                        tileActionResult_.store(result.isOk() ? 0 : static_cast<int>(result.error().code()));
+                    }
+                }
+                {
+                    std::optional<DialogReply> dialog;
+                    { std::lock_guard lock(dialogMutex_); dialog = std::move(pendingDialogReply_); pendingDialogReply_.reset(); }
+                    if (dialog && !cancel_.load()) {
+                        const auto result = bot_.replyToWrenchDialog(dialog->sequence, dialog->fields);
+                        dialogActionResult_.store(result.isOk() ? 0 : static_cast<int>(result.error().code()));
+                    }
+                }
+                const uint64_t now = monotonicMs();
+                // A Lua script bound to this bot runs on this worker, between
+                // the command block and the bot tick. Bot's model is not safe
+                // to touch from two threads, so the script never gets a thread
+                // of its own while it holds this Bot.
+                ScriptHost::instance().pump(&bot_, now);
+                bot_.tick(now);
                 if (!bot::isOnline(bot_.state())) {
                     lastBotState_.store(bot_.state());
                     error_.store(static_cast<int>(core::ErrorCode::BOT_DISCONNECTED));
@@ -294,6 +392,10 @@ void FullBotSession::run() noexcept {
         state_.store(cancel_.load() ? State::Stopped : State::Failed);
         try { std::lock_guard lock(cleanupMutex_); static_cast<void>(bot_.stop()); } catch (...) {}
     }
+    // The session worker is the only thread allowed to step a script holding
+    // this Bot. Clear it before run() returns, or a later native release could
+    // destroy the Bot under a live script.
+    try { ScriptHost::instance().endSession(&bot_); } catch (...) {}
     running_.store(false);
 }
 } // namespace zephyr::android

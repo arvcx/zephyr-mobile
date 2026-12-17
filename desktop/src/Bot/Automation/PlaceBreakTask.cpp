@@ -19,9 +19,12 @@ constexpr const char* kSubsystem = "bot.pnb";
 /// a few hundred milliseconds on a live session; a retry inside that window
 /// would send a second place onto a tile that already has our block.
 constexpr uint64_t kPlaceConfirmMs = 1500;
-/// A placement the server never acknowledged is retired after this many tries.
-/// That covers a selected cell that cannot be built on (the bot's own tile, a
-/// protected tile), which would otherwise be retried once per pass forever.
+/// A selected tile is never permanently removed just because its placement
+/// echo was lost. After repeated missing echoes, retry slowly while other cells
+/// remain eligible.
+constexpr uint64_t kPlaceRetryBackoffMs = 5000;
+/// Missing placement confirmations trigger a slower retry after this many tries;
+/// selected cells stay in the loop instead of disappearing from the farm.
 constexpr int32_t kMaxPlaceFailures = 3;
 /// Upper bound on break-above-first punches before PnB carries on anyway. A
 /// breakable block (stone, dirt) needs a handful; a lock would need dozens, and
@@ -41,8 +44,12 @@ constexpr uint64_t kHitTimeoutMs = 1200;
 /// finds it by backing off until a hit lands.
 constexpr uint64_t kRefusalBackoffMs = 500;
 constexpr uint64_t kMaxRefusalBackoffMs = 8000;
-/// Punches in a row the server did not answer before the tile is left alone.
-constexpr int32_t kMaxRefusals = 6;
+/// How long one tile may go on answering punches with nothing before it is
+/// left alone. A count of refusals was the old rule, and it gave up on a block
+/// at health 1 after seven unanswered punches while the item was still inside
+/// its hit reset (live 2026-12-09 14:06). A time budget covers every reset in
+/// the item file (the largest is 15 s) and still ends a ghost tile.
+constexpr uint64_t kRefusalGiveUpMs = 45000;
 /// The smallest gap the client assumes between two landed hits.
 constexpr uint64_t kMinHitGapMs = 200;
 
@@ -88,22 +95,27 @@ std::vector<PlaceBreakTask::CellOffset> PlaceBreakTask::cellsForMask(uint32_t ma
 
 PlaceBreakTask::CellAction PlaceBreakTask::actionFor(uint16_t foreground, uint16_t blockItem,
                                                      bool haveBlock, int32_t punchesLeft,
-                                                     bool punchOnly) {
+                                                     bool punchOnly, bool placeOnly) {
+    const bool punchEnabled = !placeOnly;
+    const bool placeEnabled = !punchOnly;
     if (foreground == 0) {
-        // Nothing there: place our block, but only while we still carry one.
-        return (!punchOnly && blockItem != 0 && haveBlock) ? CellAction::Place : CellAction::Skip;
+        // Nothing there: place our block, but only while we still carry one and
+        // the mode allows placing at all.
+        return (placeEnabled && blockItem != 0 && haveBlock) ? CellAction::Place
+                                                             : CellAction::Skip;
     }
     if (foreground == blockItem) {
-        // Our block: break it. A spent budget means the server is not letting
-        // this one go, and hammering it would be a packet on every pass forever.
-        return punchesLeft > 0 ? CellAction::Punch : CellAction::Skip;
+        // Our block: break it — unless this is place-only mode, where the block
+        // is the finished state.
+        return (punchEnabled && punchesLeft > 0) ? CellAction::Punch : CellAction::Skip;
     }
     // A selected tile the user picked is theirs to build on: a seed or stone
     // sitting there (owner rule, same as break-above-first) is punched away
     // with its own budget, then the loop places. Without this a single
     // floating seed ended the whole run in one pass ("no selected tile is
     // free"). A budget spent means skip -- the end-state names it.
-    return punchesLeft > 0 ? CellAction::Punch : CellAction::Skip;
+    return (punchEnabled && haveBlock && punchesLeft > 0) ? CellAction::Punch
+                                                          : CellAction::Skip;
 }
 
 bool PlaceBreakTask::noteHealth(HitWindow& window, int32_t health, uint64_t now) {
@@ -123,6 +135,7 @@ bool PlaceBreakTask::noteHealth(HitWindow& window, int32_t health, uint64_t now)
     window.lastHealth = health;
     ++window.hitsLanded;
     window.refusals = 0;
+    window.refusalStartedAtMs = 0;
     window.punchSentAtMs = 0;
     if (window.lastHitAtMs != 0) {
         // The gap between two landed hits is the server's own rate for this
@@ -155,7 +168,14 @@ core::Status PlaceBreakTask::start(Bot& bot) {
     aboveHits_ = HitWindow{};
     waitingForStock_ = false;
 
-    const bool punchOnly = bot.configSnapshot().placeBreakPunchOnly;
+    const auto config = bot.configSnapshot();
+    const bool punchEnabled = config.placeBreakPunch;
+    const bool placeEnabled = config.placeBreakPlace;
+    if (!punchEnabled && !placeEnabled) {
+        return Error(ErrorCode::INVALID_ARGUMENT,
+                     "place and break needs Enable Punch or Enable Place");
+    }
+    const bool punchOnly = punchEnabled && !placeEnabled;
     if (blockItem_ == 0 && !punchOnly) {
         return Error(ErrorCode::INVALID_ARGUMENT, "place and break needs a block item id");
     }
@@ -165,12 +185,12 @@ core::Status PlaceBreakTask::start(Bot& bot) {
     }
     const game::ItemDatabase* items = bot.items();
     const game::ItemDefinition* definition = items != nullptr ? items->find(blockItem_) : nullptr;
-    if (!punchOnly && definition == nullptr) {
+    if (placeEnabled && definition == nullptr) {
         return Error(ErrorCode::INVALID_ARGUMENT,
                      "place and break does not know item " + std::to_string(blockItem_))
             .with("item", std::to_string(blockItem_));
     }
-    if (!punchOnly && definition->actionType != game::itemType::kForegroundBlock) {
+    if (placeEnabled && definition->actionType != game::itemType::kForegroundBlock) {
         return Error(ErrorCode::INVALID_ARGUMENT,
                      "item " + std::to_string(blockItem_) + " is not a foreground block")
             .with("item", std::to_string(blockItem_));
@@ -228,8 +248,14 @@ TaskState PlaceBreakTask::update(Bot& bot, uint64_t now) {
         delayedAction_ = CellAction::Skip;
     }
 
-    const game::Player& player = *bot.localPlayer();
     const game::World& world = bot.world().world();
+    const auto pnbConfig = bot.configSnapshot();
+    const bool punchEnabled = pnbConfig.placeBreakPunch;
+    const bool placeEnabled = pnbConfig.placeBreakPlace;
+    const bool punchOnly = punchEnabled && !placeEnabled;
+    const bool placeOnly = placeEnabled && !punchEnabled;
+    const bool placeAndBreak = punchEnabled && placeEnabled;
+    const bool haveBlock = punchOnly || bot.inventory().countOf(blockItem_) > 0;
     // The tiles are anchored (see start()): the bot's own position is not part
     // of the geometry any more, only of the reach.
     const int32_t anchorX = anchorX_;
@@ -242,16 +268,34 @@ TaskState PlaceBreakTask::update(Bot& bot, uint64_t now) {
         }
         return tile->foreground;
     };
+    // Place and break runs one block at a time: while any selected tile still
+    // holds our block and its punch budget is not spent, no NEW block is
+    // placed. Without this the loop placed on the next empty tile the moment
+    // the current punch was waiting for its hit reset, so the previous block
+    // was still standing ("blm selesai hancur udah pasang lagi di tile
+    // sebelahnya"). The scan below still punches the standing block.
+    bool breakInProgress = false;
+    if (placeAndBreak) {
+        for (const Cell& cell : cells_) {
+            const auto above = farmableForeground(anchorX + cell.dx, anchorY + cell.dy);
+            if (above && *above == blockItem_ && cell.punchesLeft != 0) {
+                breakInProgress = true;
+                break;
+            }
+        }
+    }
     // Break-above-first: any foreign block on the tile directly above the bot
     // must go before the place/punch cycle starts on the selected cells.
     // (Owner rule: "jika block di atasnya itu batu atau block lain, break
     // dulu block itu".) Our own block above is left to the normal cycle.
-    if (!bot.configSnapshot().placeBreakPunchOnly && bot.inventory().has(blockItem_)) {
-        const int32_t ax = player.x;
-        const int32_t ay = player.y - 1;
+    if (std::any_of(cells_.begin(), cells_.end(), [](const Cell& cell) {
+            return cell.dy < 0;
+        })) {
+        const int32_t ax = anchorX;
+        const int32_t ay = anchorY - 1;
         if (const auto above = farmableForeground(ax, ay)) {
             const uint16_t fg = *above;
-            if (fg != 0 && fg != blockItem_) {
+            if ((punchOnly || haveBlock) && fg != 0 && fg != blockItem_) {
                 if (fg != aboveSeenForeground_) {
                     aboveSeenForeground_ = fg;
                     abovePunchesLeft_ = -1;
@@ -278,7 +322,8 @@ TaskState PlaceBreakTask::update(Bot& bot, uint64_t now) {
                 if (aboveHits_.punchSentAtMs != 0 && !inFlight) {
                     aboveHits_.punchSentAtMs = 0;
                     ++aboveHits_.refusals;
-                    if (aboveHits_.refusals > kMaxRefusals) {
+                    if (aboveHits_.refusalStartedAtMs == 0) aboveHits_.refusalStartedAtMs = now;
+                    if (now - aboveHits_.refusalStartedAtMs >= kRefusalGiveUpMs) {
                         abovePunchesLeft_ = 0;
                     } else {
                         const uint64_t backoff = std::min<uint64_t>(
@@ -334,12 +379,11 @@ TaskState PlaceBreakTask::update(Bot& bot, uint64_t now) {
     // The bag is re-read every pass: the loop's whole end condition is "the
     // block id the user typed is no longer in the bag", so a cached count would
     // keep placing after the last one was spent.
-    const uint32_t stock = bot.inventory().countOf(blockItem_);
-    const bool haveBlock = stock > 0;
-    const bool punchOnly = bot.configSnapshot().placeBreakPunchOnly;
-    if (haveBlock && !punchOnly && waitingForStock_) {
-        waitingForStock_ = false;
-        bot.logGame("Farm resumed.");
+    const uint32_t stock = punchOnly ? 0 : bot.inventory().countOf(blockItem_);
+    const bool hasStock = stock > 0;
+    // The bag restocked: the next dry spell gets its own one-time wait log.
+    if (hasStock) {
+        stockWaitLogged_ = false;
     }
     bool ourBlock = false;   // a selected tile still holds our block
     bool emptyTile = false;  // a selected tile is empty
@@ -356,9 +400,6 @@ TaskState PlaceBreakTask::update(Bot& bot, uint64_t now) {
             continue;
         }
         const uint16_t foreground = *selected;
-        if (!punchOnly && !haveBlock && foreground != 0 && foreground != blockItem_) {
-            continue;
-        }
         if (foreground != cell.seenForeground) {
             const bool farmBlockBroke = foreground == 0 && cell.seenForeground == blockItem_;
             // A different tile than the one the bookkeeping described: a fresh
@@ -367,6 +408,7 @@ TaskState PlaceBreakTask::update(Bot& bot, uint64_t now) {
             cell.punchesLeft = -1;
             cell.placeFailures = 0;
             cell.pendingUntilMs = 0;
+            cell.placeRetryAtMs = 0;
             // The hits belong to the block that was there, so they go with it.
             cell.hits = HitWindow{};
             if (farmBlockBroke && cells_.size() > 1) {
@@ -384,12 +426,22 @@ TaskState PlaceBreakTask::update(Bot& bot, uint64_t now) {
                 // Sent, never echoed: the server refused it or the packet was
                 // lost. Count it, and try again on a later pass.
                 cell.pendingUntilMs = 0;
-                if (++cell.placeFailures == kMaxPlaceFailures) {
+                if (cell.placeFailures < kMaxPlaceFailures &&
+                    ++cell.placeFailures == kMaxPlaceFailures) {
                     LUM_INFO(kSubsystem,
-                             "%s leaving tile %d,%d alone: %d placements were never confirmed",
+                             "%s placement on %d,%d was not confirmed %d times; retrying slowly",
                              bot.name().c_str(), x, y, kMaxPlaceFailures);
                 }
+                if (cell.placeFailures >= kMaxPlaceFailures) {
+                    cell.placeRetryAtMs = now + kPlaceRetryBackoffMs;
+                    waitingOnAnswer = true;
+                    continue;
+                }
             }
+        }
+        if (cell.placeRetryAtMs != 0 && now < cell.placeRetryAtMs) {
+            waitingOnAnswer = true;
+            continue;
         }
         if (foreground == 0) {
             emptyTile = true;
@@ -430,7 +482,7 @@ TaskState PlaceBreakTask::update(Bot& bot, uint64_t now) {
         // The punch gate. A block the server is still protecting is not
         // punched again: the punch would be dropped, and the loop would spend
         // its life on punches that never land.
-        if (foreground != 0) {
+        if (foreground != 0 && !(punchOnly && foreground == blockItem_)) {
             if (now < cell.hits.waitUntilMs) {
                 // The block is still protected. Another tile may be ready, but
                 // this one is not abandoned: the loop waits for the server.
@@ -449,11 +501,13 @@ TaskState PlaceBreakTask::update(Bot& bot, uint64_t now) {
                 cell.hits.punchSentAtMs = 0;
                 ++cell.hits.refusals;
                 waitingOnAnswer = true;
-                if (cell.hits.refusals > kMaxRefusals) {
+                if (cell.hits.refusalStartedAtMs == 0) cell.hits.refusalStartedAtMs = now;
+                if (now - cell.hits.refusalStartedAtMs >= kRefusalGiveUpMs) {
                     LUM_INFO(kSubsystem,
-                             "%s leaving tile %d,%d alone: the server refused %d punches in a "
-                             "row (health %d)",
+                             "%s leaving tile %d,%d alone: the server refused %d punches over %.1f s "
+                             "(health %d)",
                              bot.name().c_str(), x, y, cell.hits.refusals,
+                             (now - cell.hits.refusalStartedAtMs) / 1000.0,
                              world.tileHealth(x, y));
                     cell.punchesLeft = 0;
                     wouldNotBreak = true;
@@ -470,11 +524,16 @@ TaskState PlaceBreakTask::update(Bot& bot, uint64_t now) {
         // One decision table for the loop, shared with the unit test: an empty
         // tile with a block in the bag is placed on, our own block is punched,
         // anything else is left alone.
-        switch (actionFor(foreground, blockItem_, haveBlock, cell.punchesLeft, punchOnly)) {
+        switch (actionFor(foreground, blockItem_, hasStock, cell.punchesLeft, punchOnly,
+                          placeOnly)) {
         case CellAction::Skip:
             continue;
         case CellAction::Place: {
-            if (cell.placeFailures >= kMaxPlaceFailures) {
+            if (breakInProgress) {
+                // Another selected tile still holds our block and is being
+                // broken. Placing here would build a second block beside a
+                // half-broken one; wait for the break to finish instead.
+                waitingOnAnswer = true;
                 continue;
             }
             ++attempts_;
@@ -495,7 +554,10 @@ TaskState PlaceBreakTask::update(Bot& bot, uint64_t now) {
                 // reach, no local player). The first refusal per cell is INFO:
                 // "nothing happened" with the reason only in a debug log is
                 // unanswerable for the user watching the bot.
-                ++cell.placeFailures;
+                if (cell.placeFailures < kMaxPlaceFailures) ++cell.placeFailures;
+                if (cell.placeFailures >= kMaxPlaceFailures) {
+                    cell.placeRetryAtMs = now + kPlaceRetryBackoffMs;
+                }
                 if (cell.placeFailures == 1) {
                     LUM_INFO(kSubsystem, "%s place on %d,%d failed: %s", bot.name().c_str(), x,
                              y, status.error().toString().c_str());
@@ -555,10 +617,18 @@ TaskState PlaceBreakTask::update(Bot& bot, uint64_t now) {
     if (waitingOnAnswer) {
         return TaskState::Waiting;
     }
-    if (punchOnly || (!haveBlock && !ourBlock)) {
-        if (!waitingForStock_) {
-            waitingForStock_ = true;
-            bot.logGame(punchOnly ? "Farm waiting for blocks on selected tiles." : "Farm waiting for block restock.");
+    if (punchOnly || placeOnly) {
+        // Punch-only keeps clearing whatever appears; place-only keeps refilling
+        // whatever is harvested. Neither has a completion condition.
+        return TaskState::Waiting;
+    }
+    if (!hasStock && !punchOnly) {
+        waitingForStock_ = true;
+        if (!stockWaitLogged_) {
+            stockWaitLogged_ = true;
+            bot.logGame("Farm waiting for blocks on selected tiles.");
+            LUM_INFO(kSubsystem, "%s place and break waiting for block restock",
+                     bot.name().c_str());
         }
         return TaskState::Waiting;
     }
@@ -567,6 +637,19 @@ TaskState PlaceBreakTask::update(Bot& bot, uint64_t now) {
         // the difference between "the blocks ran out" (the requested loop) and
         // "somebody else is standing on every selected tile".
         if (!haveBlock && !ourBlock) {
+            // The bag is empty but a tile still carries our block: wait for a
+            // restock instead of finishing, so the loop can resume after a shop
+            // or a pickup (the owner's "harvest stops when the blocks run out").
+            if (!punchOnly) {
+                waitingForStock_ = true;
+                if (!stockWaitLogged_) {
+                    stockWaitLogged_ = true;
+                    bot.logGame("Farm waiting for blocks on selected tiles.");
+                }
+                LUM_INFO(kSubsystem, "%s place and break waiting for block restock",
+                         bot.name().c_str());
+                return TaskState::Waiting;
+            }
             LUM_INFO(kSubsystem, "%s place and break finished: no block %u left in the bag",
                      bot.name().c_str(), static_cast<unsigned>(blockItem_));
         } else if (!haveBlock) {

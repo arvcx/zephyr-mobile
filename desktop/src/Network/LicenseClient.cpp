@@ -50,17 +50,6 @@ void LicenseClient::setBaseUrl(std::string baseUrl) {
     baseUrl_ = std::move(baseUrl);
 }
 
-Result<HttpResponse> LicenseClient::postJson(std::string url, std::string body, uint32_t timeoutMs) {
-    HttpRequest request;
-    request.method = HttpRequest::Method::Post;
-    request.url = std::move(url);
-    request.body = std::move(body);
-    request.contentType = "application/json";
-    request.timeoutMs = timeoutMs;
-    request.followRedirects = followRedirects_;
-    return http_.perform(request);
-}
-
 Result<ActivationResponse> LicenseClient::activate(std::string_view code, std::string_view machineId,
                                                    std::string_view clientVersion, uint32_t timeoutMs,
                                                    bool pollApproval) {
@@ -71,7 +60,7 @@ Result<ActivationResponse> LicenseClient::activate(std::string_view code, std::s
 
     const std::string_view path = pollApproval ? "/v1/activate?discord_approval=poll"
                                                : "/v1/activate?discord_approval=request";
-    Result<HttpResponse> response = postJson(joinUrl(baseUrl_, path), body.dump(0), timeoutMs);
+    Result<HttpResponse> response = http_.postJson(joinUrl(baseUrl_, path), body.dump(0), timeoutMs);
     if (response.hasError()) {
         LUM_WARN(kSubsystem, "activate failed: %s", response.error().toString().c_str());
         return core::Error(core::ErrorCode::LICENSE_SERVER_UNREACHABLE,
@@ -123,7 +112,7 @@ Result<HeartbeatResponse> LicenseClient::heartbeat(std::string_view code, std::s
     body.set("version", std::string(clientVersion));
 
     Result<HttpResponse> response =
-        postJson(joinUrl(baseUrl_, "/v1/heartbeat"), body.dump(0), timeoutMs);
+        http_.postJson(joinUrl(baseUrl_, "/v1/heartbeat"), body.dump(0), timeoutMs);
     if (response.hasError()) {
         // A network failure is deliberately not a refusal: the caller must be
         // able to tell "the server is unreachable" from "the license was
@@ -177,7 +166,7 @@ Result<ExtendResponse> LicenseClient::extend(std::string_view code, std::string_
     body.set("extend_key", std::string(extendKey));
 
     Result<HttpResponse> response =
-        postJson(joinUrl(baseUrl_, "/v1/extend"), body.dump(0), timeoutMs);
+        http_.postJson(joinUrl(baseUrl_, "/v1/extend"), body.dump(0), timeoutMs);
     if (response.hasError()) {
         return core::Error(core::ErrorCode::LICENSE_SERVER_UNREACHABLE,
                      "could not reach the license server")

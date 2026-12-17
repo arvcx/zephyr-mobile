@@ -7,6 +7,7 @@
 // object: the UI creates and controls it through BotManager, and Lua talks to
 // it through the binding layer (never directly).
 
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cstdint>
@@ -297,7 +298,12 @@ struct BotConfig {
     /// foreground block the bot carries, and the Automation tab picks it from
     /// the bag so a block the bot cannot place is not offered.
     uint16_t placeBreakItem = 0;
-    bool placeBreakPunchOnly = false;
+    /// The two halves of the place-and-break loop, separately switchable:
+    /// Punch only = break what stands on the selected tiles and never place;
+    /// Place only = fill empty selected tiles and never punch; both = the
+    /// classic place-and-break. Both off is refused before a task is queued.
+    bool placeBreakPunch = true;
+    bool placeBreakPlace = true;
     /// Place-and-break pacing, in milliseconds between actions of each kind:
     /// `pnbPunchMs` between two punches, `pnbPlaceMs` between two placements.
     /// One per bot, edited on the PnB card, with the same value repeated. The
@@ -338,15 +344,70 @@ struct BotConfig {
     } cooking;
 
     struct AutoBuyPackSettings {
-        static constexpr int kWorldLockPrice = 2000;
-        static constexpr int kWorldLockBatch = 2;
-        static constexpr int kMinimumGems = kWorldLockPrice * kWorldLockBatch;
+        /// The Growtopia Store packs Auto Buy Pack can buy. `storeId` is the
+        /// wire id in `action|buy\nitem|<storeId>`; `price` is its gem cost;
+        /// `quantity` is how many of `itemId` one purchase grants (the ×10
+        /// pack's table row lists the item once — the count comes from the
+        /// pack). Prices and ids: Mori's store table
+        /// (`Mori/src/lua/runtime.rs`, the `packs` string:
+        /// WorldLock:world_lock:2000:242,
+        /// WorldLockPack:world_lock_10_pack:20000:242,
+        /// SignalJammer:signal_jammer:2000:226), corroborated by gtools'
+        /// item ids (WORLD_LOCK 242, SIGNAL_JAMMER 226). Not live-verified:
+        /// the purchase confirmation (gem drop + exact quantity gain) is what
+        /// keeps a wrong row from dropping the wrong thing, and blocks instead.
+        enum class Pack { WorldLock, WorldLock10, SignalJammer };
+        /// Numeric-only, so the table can stay `constexpr`: the protected
+        /// build encrypts every string literal into a runtime decode call,
+        /// and a literal in a constexpr initializer stops compiling there.
+        /// The wire id and label are plain functions below for that reason.
+        struct PackInfo {
+            Pack pack;
+            int price;
+            uint16_t itemId;
+            int quantity;
+        };
+        static constexpr std::array<PackInfo, 3> kPacks{{
+            {Pack::WorldLock, 2000, 242, 1},
+            {Pack::WorldLock10, 20000, 242, 10},
+            {Pack::SignalJammer, 2000, 226, 1},
+        }};
+
+        [[nodiscard]] static const PackInfo& packInfo(Pack pack);
+        [[nodiscard]] static const char* packStoreId(Pack pack);
+        [[nodiscard]] static const char* packLabel(Pack pack);
+        [[nodiscard]] static Pack packFromStoreId(std::string_view storeId);
+        [[nodiscard]] static int packIndex(Pack pack);
+        [[nodiscard]] const PackInfo& selectedPack() const { return packInfo(pack); }
+        /// The cheapest balance that can ever trigger a run for this pack.
+        [[nodiscard]] int minimumGems() const { return selectedPack().price; }
+
         bool enabled = false;
-        int gemsLimit = kMinimumGems;
+        Pack pack = Pack::WorldLock;
+        /// Buy whenever the balance reaches this many gems (per bot). Must be
+        /// at least the pack's price; the trigger takes the higher of the two.
+        int gemsLimit = 4000;
         std::string storageWorld;
 
         [[nodiscard]] static bool validStorageWorld(std::string_view world);
     } autoBuyPack;
+
+    /// Auto Wear: one wearable the bot puts on every session. On start (and on
+    /// every reconnect) the bot checks the slot; if the item is already in the
+    /// bag it equips it and never leaves the world, and only when it is not
+    /// does it warp to `storageWorld` (WORLD or WORLD|DOOR), walk to the
+    /// dropped item, pick it up and wear it.
+    struct AutoWearSettings {
+        bool enabled = false;
+        /// The item to wear. 0 = not configured (the switch stays off in the
+        /// UI until an id is set).
+        uint32_t itemId = 0;
+        std::string storageWorld;
+
+        /// Same shape the other storage fields validate: letters/digits only,
+        /// optional single door id after a pipe.
+        [[nodiscard]] static bool validStorageWorld(std::string_view world);
+    } autoWear;
     /// The 25 bits of the 5x5 grid. Not a tile count: the grid is always 5x5.
     static constexpr uint32_t kPlaceBreakMaskBits = 0x1FFFFFFu;
     /// The size of the place-and-break grid, in tiles. The bot stands in the
@@ -759,6 +820,10 @@ public:
     /// falls back to the client default.
     [[nodiscard]] int32_t buildRangeTiles() const noexcept { return buildRange_.load(); }
     [[nodiscard]] int32_t punchRangeTiles() const noexcept { return punchRange_.load(); }
+    /// Whether a tile is inside this bot's punch reach, using the server's
+    /// reported range (or the client default). Automation checks this before
+    /// spending the shared tile pacer on a punch the server would refuse.
+    [[nodiscard]] bool inPunchReach(int32_t tileX, int32_t tileY) const;
     /// Whether a tile is inside the client's own reach, measured from the pixel
     /// position so a player standing past the middle of its tile reaches one
     /// further on that side. Public and static for the same reason
@@ -1323,6 +1388,7 @@ private:
     bool tickOwnerFollow(uint64_t now);
     void tickAutoCollect(uint64_t now);
     bool tickAutoBuyPack(uint64_t now);
+    bool tickAutoWear(uint64_t now);
 
     struct AutoBuyPackRun {
         enum class Phase { Idle, Buy, ConfirmBuy, Storage, ConfirmDrop, Return };
@@ -1330,14 +1396,36 @@ private:
         uint64_t deadline = 0;
         uint64_t nextStart = 0;
         uint64_t gemsBeforeBuy = 0;
-        uint32_t originalLocks = 0;
-        uint32_t locksBeforeAction = 0;
-        uint32_t purchased = 0;
+        /// Snapshot of the chosen pack at run start, so editing the settings
+        /// mid-trip cannot change what the confirmation and the drop expect.
+        std::string storeId;
+        uint16_t itemId = 242;
+        int price = 2000;
+        uint32_t quantity = 1;
+        uint32_t originalCount = 0;
+        uint32_t countBeforeAction = 0;
         bool warpSent = false;
         bool blocked = false;
         std::string origin;
         std::string storage;
     } autoBuyPackRun_;
+
+    /// The Auto Wear state machine. Independent of the automation queue: a
+    /// user who enables Auto Wear does not want the farm paused for it, so it
+    /// only claims the tick when it has somewhere to be (a storage trip).
+    struct AutoWearRun {
+        enum class Phase { Idle, Wear, ToStorage, Collect, Return };
+        Phase phase = Phase::Idle;
+        uint64_t deadline = 0;
+        bool warpSent = false;
+        bool blocked = false;
+        std::string origin;
+        std::string storage;
+        /// The settings the last decision was made under: editing the item or
+        /// the world clears `blocked` so a corrected setting is tried.
+        uint32_t lastItem = 0;
+        std::string lastStorage;
+    } autoWearRun_;
     core::Status stopSession(DisconnectReason reason, bool keepAutomation);
     bool suspendAutomationForReconnect();
     ActionPacer pacer_;

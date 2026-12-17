@@ -21,7 +21,12 @@ namespace zephyr::bot {
 namespace {
 
 constexpr const char* kSubsystem = "bot.manager";
-constexpr char kDirectWithoutHostsSetting[] = "bots.ignore_hosts_for_direct";
+// Direct connections always ignore hosts-file overrides. This is hardcoded ON
+// (2026-12-12, owner's request): most users do not know what the setting does,
+// and a hosts entry left over from a proxy tool silently hijacks every direct
+// login to the wrong address — which reads as "can't enter world". Proxy pool
+// and per-bot SOCKS5 still take precedence (see prepareProxy); this only
+// applies when a bot would otherwise connect direct.
 
 bool isUnexpectedDisconnect(DisconnectReason reason) {
     return reason == DisconnectReason::NetworkError || reason == DisconnectReason::ServerClosed ||
@@ -63,6 +68,22 @@ void BotManager::attach(Bot& bot) {
 
 core::Result<uint32_t> BotManager::create(const BotConfig& config) {
     return create(config, {});
+}
+
+void BotManager::ensureTokenIdentities() {
+    // Caller holds mutex_. A stored token's identity is only readable after
+    // decrypting it, so this pass is paid once, lazily: doing it in load() would
+    // charge every launch for a check only an import needs, and doing it per
+    // create() would decrypt the whole fleet once per line of a paste.
+    if (tokenIdentitiesLoaded_ || secureStorage_ == nullptr) return;
+    tokenIdentitiesLoaded_ = true;
+    for (const auto& bot : bots_) {
+        const BotConfig config = bot->configSnapshot();
+        if (config.ltokenKey.empty()) continue;
+        const Result<std::string> stored = secureStorage_->load(config.ltokenKey);
+        if (stored.hasError()) continue;
+        tokenIdentityByBot_[bot->id()] = tokenIdentity(stored.value());
+    }
 }
 
 core::Result<uint32_t> BotManager::create(const BotConfig& config, std::string_view ltoken) {
@@ -112,6 +133,23 @@ core::Result<uint32_t> BotManager::create(const BotConfig& config, std::string_v
         }
     }
 
+    // One account, one bot. Two bots holding the same token fight over the
+    // session: whichever signs in last logs the other out, and the server sees a
+    // login storm from one account. The key check above cannot catch this on its
+    // own, because the credential key is derived from the bot's *name* -- the
+    // same token pasted under a second label gets a second key. Compare the
+    // token itself, through `tokenIdentity`, so the same account pasted once as
+    // a bare ltoken and once as a full provider record is still one account.
+    const std::string identity = ltoken.empty() ? std::string() : tokenIdentity(ltoken);
+    if (!identity.empty()) {
+        ensureTokenIdentities();
+        for (const auto& [owner, known] : tokenIdentityByBot_) {
+            if (known != identity) continue;
+            return Error(ErrorCode::BOT_EXISTS, "another bot already uses this token")
+                .with("bot_id", std::to_string(owner));
+        }
+    }
+
     const uint32_t id = nextId_.fetch_add(1);
     BotConfig effective = config;
     if (effective.name.empty()) {
@@ -148,6 +186,9 @@ core::Result<uint32_t> BotManager::create(const BotConfig& config, std::string_v
         }
     }
     bots_.push_back(bot);
+    if (!identity.empty()) {
+        tokenIdentityByBot_[id] = identity;
+    }
     lock.unlock();
 
     // Store the password in SecureStorage so the bot can retrieve it on start or
@@ -267,6 +308,7 @@ core::Status BotManager::remove(uint32_t botId) {
         removed = *it;
         proxyPool_.release(botId);
         bots_.erase(it);
+        tokenIdentityByBot_.erase(botId);
     }
     {
         const std::lock_guard lock(reconnectMutex_);
@@ -283,6 +325,7 @@ core::Status BotManager::removeAll() {
     {
         std::lock_guard lock(mutex_);
         bots.swap(bots_);
+        tokenIdentityByBot_.clear();
         for (const auto& bot : bots) proxyPool_.release(bot->id());
     }
     {
@@ -373,7 +416,7 @@ core::Result<BotPtr> BotManager::prepareProxy(uint32_t botId, bool reconnecting)
     BotConfig config = bot->configSnapshot();
     if (!reconnecting && bot->connection().connected()) return bot;
 
-    const bool directWithoutHosts = config_ != nullptr && config_->getBool(kDirectWithoutHostsSetting);
+    const bool directWithoutHosts = true; // hardcoded ON, see the note above
     const bool explicitProxy = config.hasProxy() && !config.proxyFromPool;
     const auto entries = proxyPool_.entries();
     if(entries.empty() && config.proxyFromPool && config.hasProxy())
@@ -1240,7 +1283,8 @@ static core::Status saveBotProfiles(const std::vector<BotConfig>& profiles) {
         // Beside the mask because the two are one setting: a shape and what to
         // farm on it.
         entry.set("place_break_item", static_cast<int64_t>(config.placeBreakItem));
-        entry.set("place_break_punch_only", config.placeBreakPunchOnly);
+        entry.set("place_break_punch", config.placeBreakPunch);
+        entry.set("place_break_place", config.placeBreakPlace);
         entry.set("chat_owner", config.chatOwner);
         entry.set("pnb_punch_ms", static_cast<int64_t>(config.pnbPunchMs));
         entry.set("pnb_place_ms", static_cast<int64_t>(config.pnbPlaceMs));
@@ -1254,9 +1298,17 @@ static core::Status saveBotProfiles(const std::vector<BotConfig>& profiles) {
 
         core::JsonValue autoBuyPack = core::JsonValue::object();
         autoBuyPack.set("enabled", config.autoBuyPack.enabled);
+        autoBuyPack.set("pack", std::string(
+            BotConfig::AutoBuyPackSettings::packStoreId(config.autoBuyPack.pack)));
         autoBuyPack.set("gems_limit", config.autoBuyPack.gemsLimit);
         autoBuyPack.set("storage_world", config.autoBuyPack.storageWorld);
         entry.set("auto_buy_pack", std::move(autoBuyPack));
+
+        core::JsonValue autoWear = core::JsonValue::object();
+        autoWear.set("enabled", config.autoWear.enabled);
+        autoWear.set("item_id", static_cast<int64_t>(config.autoWear.itemId));
+        autoWear.set("storage_world", config.autoWear.storageWorld);
+        entry.set("auto_wear", std::move(autoWear));
 
         core::JsonValue cooking = core::JsonValue::object();
         cooking.set("recipe", config.cooking.recipe);
@@ -1664,7 +1716,17 @@ core::Status BotManager::load() {
         // chosen one, and the task refuses that rather than guessing an id.
         config.placeBreakItem = static_cast<uint16_t>(
             std::clamp<int64_t>(entry.getInt("place_break_item", 0), 0, 0xFFFF));
-        config.placeBreakPunchOnly = entry.getBool("place_break_punch_only", false);
+        const auto& pnbPunch = entry["place_break_punch"];
+        const auto& pnbPlace = entry["place_break_place"];
+        if (pnbPunch.isBool() || pnbPlace.isBool()) {
+            config.placeBreakPunch = pnbPunch.isBool() ? pnbPunch.asBool() : true;
+            config.placeBreakPlace = pnbPlace.isBool() ? pnbPlace.asBool() : true;
+        } else if (entry.getBool("place_break_punch_only", false)) {
+            // A profile written before the two switches existed: punch-only was
+            // the whole of it.
+            config.placeBreakPunch = true;
+            config.placeBreakPlace = false;
+        }
         config.chatOwner = entry.getString("chat_owner", "");
         config.pnbPunchMs = static_cast<uint32_t>(
             std::clamp<int64_t>(entry.getInt("pnb_punch_ms", 110), 10, 60000));
@@ -1704,11 +1766,19 @@ core::Status BotManager::load() {
             }
         }
         if (const auto& pack = entry["auto_buy_pack"]; pack.isObject()) {
+            using PackSettings = BotConfig::AutoBuyPackSettings;
             config.autoBuyPack.enabled = pack.getBool("enabled", false);
-            constexpr int kMinimumGems = BotConfig::AutoBuyPackSettings::kMinimumGems;
+            config.autoBuyPack.pack = PackSettings::packFromStoreId(pack.getString("pack", "world_lock"));
+            const int minimumGems = PackSettings::packInfo(config.autoBuyPack.pack).price;
             config.autoBuyPack.gemsLimit = static_cast<int>(std::clamp<int64_t>(
-                pack.getInt("gems_limit", kMinimumGems), kMinimumGems, std::numeric_limits<int>::max()));
+                pack.getInt("gems_limit", minimumGems), minimumGems, std::numeric_limits<int>::max()));
             config.autoBuyPack.storageWorld = pack.getString("storage_world", "");
+        }
+        if (const auto& wear = entry["auto_wear"]; wear.isObject()) {
+            config.autoWear.enabled = wear.getBool("enabled", false);
+            config.autoWear.itemId = static_cast<uint32_t>(std::clamp<int64_t>(
+                wear.getInt("item_id", 0), 0, 0xFFFF));
+            config.autoWear.storageWorld = wear.getString("storage_world", "");
         }
 
         // The proxy password lives in SecureStorage under its own key, so it is

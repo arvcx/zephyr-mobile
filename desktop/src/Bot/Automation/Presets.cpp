@@ -980,7 +980,7 @@ Result<std::vector<TaskPtr>> buildPlaceBreak(const Bot& bot) {
     // The user's own mask and block, refusing here as well as at start() so the
     // card can say what is missing before a queue slot is spent.
     const BotConfig& config = bot.config();
-    if (config.placeBreakItem == 0 && !config.placeBreakPunchOnly) {
+    if (config.placeBreakItem == 0 && config.placeBreakPlace) {
         return Error(ErrorCode::INVALID_ARGUMENT,
                      "place and break needs a block chosen from the bag")
             .with("item", "0");

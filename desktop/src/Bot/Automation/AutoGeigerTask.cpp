@@ -57,6 +57,14 @@ bool isWearing(const Bot& bot, uint16_t item, size_t slot) {
            (player != nullptr && std::ranges::find(player->clothing, item) != player->clothing.end());
 }
 
+/// The server's own word that the item is worn. `Bot::wear` updates the local
+/// inventory optimistically, so `isWearing` alone can say "equipped" before the
+/// server has accepted the clothing change and the counter starts emitting.
+bool wornOnPlayer(const Bot& bot, uint16_t item) {
+    const auto clothing = bot.players().clothingSnapshot(bot.localPlayerNetId());
+    return clothing && std::ranges::find(*clothing, item) != clothing->end();
+}
+
 size_t equipmentSlot(const Bot& bot, uint16_t item) {
     const auto* definition = bot.items() != nullptr ? bot.items()->find(item) : nullptr;
     return definition != nullptr
@@ -141,6 +149,8 @@ core::Status AutoGeigerTask::start(Bot& bot) {
     }
     const auto ids = rewardIds(settings_.lootItemIds);
     for (const auto id : *ids) rewards_.push_back(Reward{id});
+    chargeWaitSinceMs_ = 0;
+    chargeEquipSent_ = false;
     bot.stopWalk();
     return Status::ok();
 }
@@ -180,22 +190,41 @@ TaskState AutoGeigerTask::prepare(Bot& bot, uint64_t now) {
     if (player == nullptr) return TaskState::Waiting;
 
     if (!inventory.has(kChargedCounter)) {
+        // Only a dead counter: it recharges while it is worn, which takes
+        // minutes. The old loop waited forever with no deadline and no reason.
+        if (chargeWaitSinceMs_ == 0) chargeWaitSinceMs_ = now;
+        const uint64_t chargeLimit =
+            static_cast<uint64_t>(settings_.rechargeMinutes) * 60000 + 60000;
+        if (now - chargeWaitSinceMs_ >= chargeLimit) {
+            return fail(bot, "The dead counter did not recharge. Supply a charged Geiger Counter.");
+        }
         const size_t slot = equipmentSlot(bot, kDepletedCounter);
-        if (!chargeEquipSent_ && !isWearing(bot, kDepletedCounter, slot)) {
+        if (!isWearing(bot, kDepletedCounter, slot)) {
             const auto status = bot.wear(kDepletedCounter, slot);
             if (pacedOut(status)) return TaskState::Waiting;
             if (!status.isOk()) return fail(bot, "Could not equip the depleted counter.");
-            chargeEquipSent_ = true;
         }
         actionAt_ = now + 1000;
         return TaskState::Waiting;
     }
+    chargeWaitSinceMs_ = 0;
     if (now < rechargeUntil_) return TaskState::Waiting;
     const size_t slot = equipmentSlot(bot, kChargedCounter);
-    if (!isWearing(bot, kChargedCounter, slot)) {
-        const auto status = bot.wear(kChargedCounter, slot);
-        if (pacedOut(status)) return TaskState::Waiting;
-        if (!status.isOk()) return fail(bot, "Could not equip the charged counter.");
+    if (!wornOnPlayer(bot, kChargedCounter)) {
+        // Wait for the server's clothing echo, not the optimistic inventory
+        // state: the search used to start one tick after the wear and then
+        // report "No Geiger readings" while the counter was not active yet.
+        if (!chargeEquipSent_) {
+            const auto status = bot.wear(kChargedCounter, slot);
+            if (pacedOut(status)) return TaskState::Waiting;
+            if (!status.isOk()) return fail(bot, "Could not equip the charged counter.");
+            chargeEquipSent_ = true;
+            chargeDeadline_ = now + 5000;
+        } else if (now >= chargeDeadline_) {
+            return fail(bot, "The server did not confirm the charged counter is worn.");
+        }
+        actionAt_ = now + 250;
+        return TaskState::Waiting;
     }
     chargeEquipSent_ = false;
     const auto& world = bot.world().world();
@@ -316,7 +345,11 @@ TaskState AutoGeigerTask::search(Bot& bot, uint64_t now) {
                 return TaskState::Waiting;
             }
         }
-        if (dwellUntil_ != 0 && signal->atMs >= minSignalAt_) {
+        // A reading counts while walking too. The counter emits as the player
+        // moves, and the old code only listened during the 4.5 s standstill at
+        // a probe, so a counter that beeped between probes produced "No Geiger
+        // readings" (live 02:37:59). The signal's tile is the reading tile.
+        if (signal->atMs >= minSignalAt_) {
             observe(*signal);
             readAtProbe_ = true;
         }
@@ -324,7 +357,10 @@ TaskState AutoGeigerTask::search(Bot& bot, uint64_t now) {
     if (dwellUntil_ != 0) {
         if (now < dwellUntil_) return TaskState::Waiting;
         quietProbes_ = readAtProbe_ ? 0 : quietProbes_ + 1;
-        if (quietProbes_ >= 3) return fail(bot, "No Geiger readings. Check that the charged counter is active.");
+        readAtProbe_ = false;
+        if (quietProbes_ >= 6) {
+            return fail(bot, "No Geiger readings. Check that the charged counter is worn and active.");
+        }
         target_.reset();
         dwellUntil_ = 0;
     }
@@ -340,7 +376,9 @@ TaskState AutoGeigerTask::search(Bot& bot, uint64_t now) {
     if (walked.isOk()) {
         minSignalAt_ = now + 400;
         dwellUntil_ = now + kReadingMs;
-        readAtProbe_ = false;
+        // readAtProbe_ is not cleared here: a reading that arrived while the
+        // bot was walking toward this probe still counts at the next quiet
+        // check. Clearing it made the walk's readings invisible.
     } else if (!pacedOut(walked) && walked.error().code() != ErrorCode::BOT_PATH_INVALIDATED) {
         target_.reset();
     }

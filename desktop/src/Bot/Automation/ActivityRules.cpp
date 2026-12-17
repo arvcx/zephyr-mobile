@@ -32,9 +32,18 @@ bool callback(std::string_view id, std::string_view prefix) {
     auto r = std::from_chars(id.data(),id.data()+id.size(),n);
     return r.ec == std::errc{} && r.ptr == id.data()+id.size() && n > 0 && n <= 65535;
 }
+/// The server offers the tool under its own item name ("Surgical Sponge",
+/// verified in the retail items.dat: 1258 Sponge, 1260 Scalpel, 1270 Stitches).
+/// Older captures and the test fixtures use the bare tool name. Accept both.
+std::string toolName(std::string_view label) {
+    std::string out(trim(normalized(label)));
+    constexpr std::string_view prefix = "surgical ";
+    if (out.starts_with(prefix)) out.erase(0, prefix.size());
+    return out;
+}
 Choice tool(const DialogRequest& d, std::string_view label, const char* reason) {
     for (const auto& b : d.buttons) {
-        if (callback(b.id,"tool") && trim(normalized(b.label)) == label)
+        if (callback(b.id,"tool") && toolName(b.label) == label)
             return {b.id,reason,label != "fix it" && label != "fix it!"};
     }
     return {{},"Required tool unavailable: " + std::string(label),false};

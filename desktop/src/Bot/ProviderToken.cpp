@@ -600,6 +600,22 @@ bool parseProviderToken(std::string_view text, BotCredentials& out) {
             // The leading code names the account, which the UI shows and which
             // checktoken echoes back as `aid`.
             provider.name = trim(parts[0]);
+        } else if (parts.size() == 4 && trim(parts[0]).find('@') != std::string::npos &&
+                   looksLikeToken(trim(parts[1]))) {
+            // Format 1 with the `wk` slot omitted: EMAIL|TOKEN|MAC|RID. A token
+            // is long and never a MAC, so this cannot be Format3 below.
+            // pandastore accepts the shape by locating the MAC itself; reading
+            // it as Format3 put the MAC in `rid` and every such line failed its
+            // 32-character RID check, so a seller export without `wk` imported
+            // nothing.
+            provider.name = trim(parts[0]);
+            provider.token = cleanTokenValue(parts[1]);
+            provider.mac = trim(parts[2]);
+            provider.rid = trim(parts[3]);
+            provider.wk = "NONE0";
+            provider.platform = suffixPlatform.empty()
+                                    ? detectPlatform(provider.mac, provider.wk)
+                                    : suffixPlatform;
         } else if (parts.size() == 4 &&
                    (trim(parts[0]).find('@') != std::string::npos ||
                     looksLikeMac(trim(parts[1])))) {
@@ -731,6 +747,14 @@ std::string canonicalProviderRecord(const BotCredentials::ProviderToken& provide
         out += "|vid:" + provider.vid;
     }
     return out;
+}
+
+std::string tokenIdentity(std::string_view text) {
+    BotCredentials creds;
+    if (looksLikeProviderToken(text) && parseProviderToken(text, creds)) {
+        return creds.provider.token;
+    }
+    return std::string(text);
 }
 
 namespace {

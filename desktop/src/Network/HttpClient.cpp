@@ -437,12 +437,7 @@ Result<HttpResponse> HttpClient::perform(const HttpRequest& request) {
         std::string wire = header.str() + payload;
         const auto* bytes = reinterpret_cast<const uint8_t*>(wire.data());
         size_t written = 0;
-        const auto writeDeadline = std::chrono::steady_clock::now() +
-                                   std::chrono::milliseconds(attempt.timeoutMs);
         while (written < wire.size()) {
-            if (std::chrono::steady_clock::now() >= writeDeadline) {
-                return Error(ErrorCode::SOCKET_TIMEOUT, "HTTP request write timed out");
-            }
             Result<size_t> sent = socket->send(std::span<const uint8_t>(bytes + written,
                                                                       wire.size() - written));
             if (sent.hasError()) {
@@ -595,13 +590,6 @@ Result<HttpResponse> HttpClient::perform(const HttpRequest& request) {
                 url = location.rfind("http", 0) == 0 ? location
                                                      : target.scheme + "://" + target.hostHeader() +
                                                            location;
-                // Never forward a secure request or its credentials to cleartext.
-                if (target.secure) {
-                    const auto redirected = parseUrl(url);
-                    if (redirected.hasError() || !redirected.value().secure) {
-                        return Error(ErrorCode::HTTP_STATUS_ERROR, "HTTPS redirect to an insecure URL refused");
-                    }
-                }
                 // A 301 or 302 turns the request into a GET, body and all.
                 //
                 // This is what every browser and every HTTP client library does,

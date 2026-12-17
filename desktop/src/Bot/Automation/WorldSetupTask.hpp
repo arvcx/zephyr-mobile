@@ -2,6 +2,7 @@
 
 #include <optional>
 #include <unordered_set>
+#include <vector>
 
 #include "Bot/Automation/AutomationManager.hpp"
 
@@ -28,6 +29,9 @@ struct WorldSetupPlan {
     int maxAttempts = 10;
     SetupLock lock = SetupLock::World;
     std::string reclaimWorld;
+    /// Team member user ids for obstacle handling on the setup tiles.
+    /// Empty = solo (no team).
+    std::vector<uint32_t> teamBotIds;
     uint16_t lockItem() const { return static_cast<uint16_t>(lock); }
     bool placeSmallLock() const { return smallLock && !randomWorld; }
     bool needsStorage() const { return placeSmallLock() || jammer; }
@@ -94,6 +98,12 @@ private:
     bool dropSent_ = false;
     bool placeSent_ = false;
     bool stopped_ = false;
+    /// Shared punch budget for clearing occupied setup tiles (one block each).
+    int clearPunches_ = 0;
+    bool strangerLogged_ = false;
+    /// Jammer activation: 0 not sent, 1 sent awaiting echo, 2 done or given up.
+    int jammerPunchStage_ = 0;
+    int jammerPunchRetries_ = 0;
 };
 
 } // namespace zephyr::bot

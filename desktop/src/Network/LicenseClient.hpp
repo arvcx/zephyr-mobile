@@ -73,9 +73,6 @@ public:
     void setBaseUrl(std::string baseUrl);
     [[nodiscard]] const std::string& baseUrl() const noexcept { return baseUrl_; }
 
-    /// Android credential exchanges disable redirects to prevent HTTPS downgrades.
-    void setFollowRedirects(bool follow) noexcept { followRedirects_ = follow; }
-
     /// Exchanges a code for a signed envelope. `machineId` binds the license to
     /// this PC on the first activation.
     [[nodiscard]] Result<ActivationResponse> activate(std::string_view code, std::string_view machineId,
@@ -108,8 +105,6 @@ public:
     [[nodiscard]] Result<std::string> health(uint32_t timeoutMs = 5000);
 
 private:
-    [[nodiscard]] Result<HttpResponse> postJson(std::string url, std::string body, uint32_t timeoutMs);
-    bool followRedirects_ = true;
     std::string baseUrl_;
     HttpClient& http_;
 };

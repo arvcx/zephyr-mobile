@@ -3,6 +3,15 @@
 There is no download link until the app is signed. iOS refuses unsigned apps.
 This guide covers the three realistic paths, in order of effort.
 
+## Path 0: Self-sign the CI's unsigned IPA (no Mac, no secrets)
+
+The `Build mobile artifacts` workflow already builds an **unsigned** IPA on a
+GitHub macOS runner and uploads it as the `zephyr-ios-unsigned` artifact (job
+`iOS IPA (unsigned, TrollStore-ready)`). Download that `.ipa` and sign it
+yourself with your own certificate — Sideloadly, Feather, AltStore, ESign or
+a local Xcode re-sign all accept an unsigned `Payload/` IPA. No repository
+secrets are needed for this path.
+
 ## Path A: Free sideload with Xcode (no developer account)
 
 If you have a Mac with Xcode 15+:

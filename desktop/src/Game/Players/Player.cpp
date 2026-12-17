@@ -72,6 +72,10 @@ bool PlayerManager::updatePosition(int32_t netId, int32_t x, int32_t y, int32_t 
                           direction, movingFrame, state);
 }
 
+// The sprite anchor is not the tile origin: see playerTileX/Y in Player.hpp for
+// the retail client's conversion (gtproxy docs/07-tuzaklar.md, verified
+// against a real log: 1093,738 -> 34,23). The +10/+15 sprite offsets are what
+// keep every tile readout and automation target on the game's own tile.
 bool PlayerManager::updatePosition(int32_t netId, float worldX, float worldY, int32_t direction,
                                    int32_t movingFrame, PlayerState state) {
     std::lock_guard lock(mutex_);
@@ -81,8 +85,8 @@ bool PlayerManager::updatePosition(int32_t netId, float worldX, float worldY, in
     }
     it->second.worldX = worldX;
     it->second.worldY = worldY;
-    it->second.x = static_cast<int32_t>(std::floor(worldX / 32.0f));
-    it->second.y = static_cast<int32_t>(std::floor(worldY / 32.0f));
+    it->second.x = playerTileX(worldX);
+    it->second.y = playerTileY(worldY);
     it->second.direction = direction;
     it->second.movingFrame = movingFrame;
     it->second.state = state;

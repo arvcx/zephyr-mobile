@@ -10,6 +10,7 @@ internal object NativeLogin {
  fun nativeHeartbeat(code: String, url: String): String? = null
  fun nativeLicenseActive() = false
  fun nativeLicenseError() = 0
+ fun nativeLicenseErrorDetail(): String? = null
  fun nativeNextHeartbeatSeconds() = 300
  fun nativeForgetLicense() {}
 }

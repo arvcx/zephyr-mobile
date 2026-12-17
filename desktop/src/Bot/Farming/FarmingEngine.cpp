@@ -15,6 +15,20 @@ namespace zephyr::bot {
 
 namespace {
 
+/// Gems and essences are currency: a drop on or beside the factory row is worth
+/// picking up even with a full bag, and leaving one there blocks the seed and
+/// crop drops next to it (the owner's "gem ngeblock drop" report). Same ids the
+/// standalone collector uses in Automation/Presets.cpp.
+bool isCurrencyDrop(uint16_t itemId, bool collectGems, bool collectEssences) {
+    if (collectGems && itemId == 112) return true;
+    return collectEssences &&
+           (itemId == 5024 || itemId == 5026 || itemId == 5028 || itemId == 5030);
+}
+
+} // namespace
+
+namespace {
+
 constexpr const char* kSubsystem = "bot.farming";
 
 /// Whether the catalogue says this id is a seed, which is the only thing worth
@@ -988,8 +1002,13 @@ TaskState FactoryTask::update(Bot& bot, uint64_t now) {
     }
 
     if (phase_ == Phase::Harvest || phase_ == Phase::Break) {
+        const auto autoFarm = bot.autoFarmSettings();
         for (const auto& item : bot.world().world().droppedItems()) {
-            if (item.itemId != block_ && item.itemId != plan_.seed) continue;
+            const bool currency =
+                isCurrencyDrop(item.itemId, !autoFarm.ignoreGems, !autoFarm.ignoreEssences);
+            if (item.itemId != block_ && item.itemId != plan_.seed && !currency) {
+                continue;
+            }
             const bool onRow = item.tileX() >= plan_.left && item.tileX() <= plan_.right &&
                                std::abs(item.tileY() - y) <= 1;
             const bool byBreakTile = flour_ == 0 && std::abs(item.tileX() - plan_.breakX) <= 1 &&
@@ -1279,7 +1298,7 @@ TaskState FarmRotationTask::update(Bot& bot, uint64_t now) {
             constexpr uint32_t kDefaultMask = (1u << 6) | (1u << 7) | (1u << 8);
             const uint32_t mask = bot.config().placeBreakMask != 0 ? bot.config().placeBreakMask
                                                                  : kDefaultMask;
-            worker_ = std::make_unique<PlaceBreakTask>(plan_.blockId, mask);
+            worker_ = std::make_unique<PlaceBreakTask>(plan_.blockId, mask, 0, 0);
         }
         const core::Status started = worker_->start(bot);
         if (!started.isOk()) {

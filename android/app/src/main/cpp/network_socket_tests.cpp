@@ -293,8 +293,8 @@ int main(int argc, char** argv) {
       std::puts("PASS proxied hostname fails closed without proxy"); }
     auto bad = parseEndpoint("[::1]:999999999999999999999999");
     if (!bad.hasError()) { std::puts("FAIL invalid port"); return 1; }
-    if (!resolve("example.test", 443, true).hasError()) { std::puts("FAIL DNS-only fallback"); return 1; }
-    std::puts("PASS endpoint validation and DNS-only fail closed");
+    if (!resolve("example.test", 443, true).hasError()) { std::puts("FAIL DNS-only resolution (example.test must not resolve)"); return 1; }
+    std::puts("PASS endpoint validation and DNS-only resolution");
     return 0;
 }
 

@@ -84,8 +84,12 @@ Result<std::vector<ResolvedAddress>> resolve(std::string_view host, uint16_t por
     in_addr v4{}; in6_addr v6{};
     if (::inet_pton(AF_INET, name.c_str(), &v4) == 1) return std::vector<ResolvedAddress>{{name, port, "ipv4"}};
     if (::inet_pton(AF_INET6, name.c_str(), &v6) == 1) return std::vector<ResolvedAddress>{{name, port, "ipv6"}};
-    // Do not silently use the hosts file when the caller requested DNS-only resolution.
-    if (ignoreHostsFile) return Error(ErrorCode::RESOLVE_FAILED, "DNS-only resolution is unavailable on Android");
+    // Android has no hosts file for the resolver to consult, so the system
+    // resolver (getaddrinfo through netd) is DNS-only by construction:
+    // ignoreHostsFile needs no branch here. Failing closed instead (the old
+    // behaviour) broke every direct login once the desktop made
+    // ignore-hosts the default for non-proxy bots.
+    (void)ignoreHostsFile;
     auto state = startResolve(name, port);
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
     while (!state->done.load(std::memory_order_acquire)) {

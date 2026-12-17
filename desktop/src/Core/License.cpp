@@ -301,6 +301,8 @@ Status LicenseManager::activate(std::string_view envelope) {
         return lastError_;
     }
 
+    const bool wasActive = status_ == LicenseStatus::Active && hasData_ &&
+        data_.licensee == decoded.value().licensee && data_.edition == decoded.value().edition;
     data_ = decoded.value();
     hasData_ = true;
     status_ = LicenseStatus::Active;
@@ -312,7 +314,13 @@ Status LicenseManager::activate(std::string_view envelope) {
                              ? 0
                              : nowSteadyMs() + (data_.expiresAt - nowUnix()) * 1000;
     active_ = evaluateVerdict();
-    LUM_INFO(kSubsystem, "license activated for '%s' (%s)", data_.licensee.c_str(), toString(data_.edition));
+    // Heartbeat re-activates the refreshed envelope every cycle; log the
+    // activation only when it is news (first activation or a changed
+    // licensee/edition), or the Console fills with the same line.
+    if (!wasActive) {
+        LUM_INFO(kSubsystem, "license activated for '%s' (%s)", data_.licensee.c_str(),
+                 toString(data_.edition));
+    }
     return Status::ok();
 }
 

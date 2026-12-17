@@ -3,6 +3,7 @@
 // Player state, both the bot's own character and the characters in its world.
 
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <mutex>
 #include <optional>
@@ -35,6 +36,22 @@ const char* toString(PlayerState state) noexcept;
 
 /// Standing positions use row * 32 + 2 on the wire; the floor is 30 pixels lower.
 inline constexpr float kPlayerFeetOffsetPixels = 30.0f;
+
+/// The retail client's world-position-to-tile conversion:
+/// `tile = floor((x + 10) / 32), floor((y + 15) / 32)`. The offsets are the
+/// avatar sprite's centring within the cell; without them a readout, a path
+/// step and an automation target all sit one tile off from the game's own
+/// (gtproxy docs/07-tuzaklar.md, verified against a real log: 1093,738 ->
+/// 34,23). Every pixel->tile conversion of a *player* goes through these.
+inline constexpr float kPlayerTileOffsetX = 10.0f;
+inline constexpr float kPlayerTileOffsetY = 15.0f;
+
+[[nodiscard]] inline int32_t playerTileX(float worldX) noexcept {
+    return static_cast<int32_t>(std::floor((worldX + kPlayerTileOffsetX) / 32.0f));
+}
+[[nodiscard]] inline int32_t playerTileY(float worldY) noexcept {
+    return static_cast<int32_t>(std::floor((worldY + kPlayerTileOffsetY) / 32.0f));
+}
 
 struct Player {
     int32_t netId = 0;

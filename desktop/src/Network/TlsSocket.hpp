@@ -3,8 +3,8 @@
 // TLS transport built on OpenSSL, layered over TcpSocket.
 //
 // Used for the app's own HTTPS traffic: the dashboard and login handshake, and
-// the license server. Verification is configurable because a caller may pin an
-// SPKI instead of relying on the OS trust store.
+// the license server. Callers can narrow CA/hostname verification further with
+// an SPKI pin; pinning never replaces certificate-chain verification.
 
 #include <memory>
 #include <string>
@@ -20,7 +20,7 @@ struct TlsOptions {
     bool verifyPeer = true;
     bool verifyHost = true;
     std::string serverName;      ///< SNI; defaults to the endpoint host
-    std::string caFile;          ///< additional trust anchor
+    std::string caFile;          ///< exclusive CA-bundle override
     bool allowSelfSigned = false;
     /// SPKI SHA-256 fingerprints this connection is allowed to present, as
     /// lowercase hex with no separators. Empty means "no pinning": chain and host

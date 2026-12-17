@@ -104,7 +104,9 @@ JsonValue makeBots() {
     // intention — this is what got the test account soft-limited. Set it to true
     // for the old "connect everything as soon as the app opens" behaviour.
     bots.set("auto_start", false);
-    bots.set("ignore_hosts_for_direct", false);
+    // No `ignore_hosts_for_direct` key: direct connections always ignore
+    // hosts-file overrides (hardcoded ON, 2026-12-12), so there is no setting
+    // left to read. An old config.json may still carry the key; it is ignored.
     // The ceiling for the backoff between two automatic login attempts.
     bots.set("reconnect_max_delay_ms", 60000);
     // Whether a new bot remembers its password. Per bot after that: the value

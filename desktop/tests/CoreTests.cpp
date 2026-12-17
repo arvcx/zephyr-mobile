@@ -890,10 +890,11 @@ LUM_TEST(Features, anOverrideBeatsTheEdition) {
     free.override(Feature::MultiBot, true);
     LUM_CHECK(free.overridden(Feature::MultiBot));
     LUM_CHECK(free.has(Feature::MultiBot));
-    // Overriding one feature must not touch the rest. Automation needs Pro, so a
-    // Free edition still refuses it: no override was set for it.
+    // Overriding one feature must not touch the rest. Automation is Free-tier
+    // (any active license may use it), so a Free edition already has it; only
+    // an explicit override entry is absent.
     LUM_CHECK(!free.overridden(Feature::Automation));
-    LUM_CHECK(!free.has(Feature::Automation));
+    LUM_CHECK(free.has(Feature::Automation));
     LUM_CHECK(free.has(Feature::SingleBot));
 
     // An override can also take a capability away, which is how a free license

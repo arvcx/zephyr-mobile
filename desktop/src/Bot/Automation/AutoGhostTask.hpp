@@ -50,6 +50,7 @@ private:
     size_t depositIndex_=0;
     uint64_t generation_=0, placedAt_=0, activeAt_=0, expiresAt_=0;
     bool worldReady_=false, warpSent_=false;
+    unsigned pursuitExtensions_=0;
     std::atomic<bool> stopped_{false};
     std::mutex stateMutex_;
 };

@@ -63,6 +63,8 @@ private:
     uint64_t minSignalAt_ = 0;
     uint64_t lastSignalAt_ = 0;
     uint64_t rechargeUntil_ = 0;
+    uint64_t chargeDeadline_ = 0;
+    uint64_t chargeWaitSinceMs_ = 0;
     uint64_t mapGeneration_ = 0;
     uint32_t deadBeforeHunt_ = 0;
     uint32_t warpAttempts_ = 0;

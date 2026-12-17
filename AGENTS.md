@@ -1,5 +1,93 @@
 # AGENTS.md
 
+## 2026-12-18 (mobile): iOS Swift build fixed, unsigned IPA artifact confirmed, compact Android/iOS shell
+
+- **iOS CI was red for six runs**: `FleetViewController.swift` (3 classes) and
+  `SettingsViewController.swift` declared `init(palette:)` without `override`
+  (the superclass `PageViewController` has the designated `init(palette:)`),
+  and `VaultStore.swift` called `AES.GCM.SealedBox(nonce:ciphertext:tag:)`
+  without `try` (it throws). Fixed; `placeholder(page:palette:)` is a new
+  initializer so it takes no `override`.
+- **Unsigned IPA on GitHub**: `.github/workflows/build-mobile.yml` already
+  builds the unsigned archive on `macos-latest` with `CODE_SIGNING_ALLOWED=NO`,
+  zips `Payload/` and uploads the `zephyr-ios-unsigned` artifact on every push
+  to `main` and on `workflow_dispatch`. It needs no repository secrets; sign
+  it yourself (Sideloadly/Feather/AltStore/ESign/Xcode). README + ios/README
+  now describe this path first.
+- **Compact shell**: Android `MainActivity.kt` header/content padding and
+  title size trimmed (content top 26→16, title 30→28), cards unified on the
+  16dp radius (they were 18 in places) and tighter vertical padding; iOS shell
+  gets the same 16pt radius / 16pt insets / 10pt stack spacing and 26pt title.
+- Verified locally: `ANDROID_HOME=C:\android`, `JAVA_HOME` = JDK 17 from
+  `C:\android\jdks\jdk-17.0.21.1+2` (JDK 25 on PATH fails Gradle's Kotlin
+  22-vs-17 JVM-target check), `gradlew.bat --no-daemon :app:assembleDebug`
+  BUILD SUCCESSFUL. Swift is verified by the CI macOS job only (no local Xcode).
+
+## 2026-12-13 (mobile): background hardening, floating popup panel, GTPS server override on Android
+
+Owner's requests: the app must keep running in the background, be popup-able
+over Growtopia so the fleet can be monitored/controlled from the phone while
+playing, and support GTPS (private server) login on Android and PC.
+
+- **Background** (`BotForegroundService`): the FGS already existed. Hardened
+  with a rolling partial WakeLock held only while a session is live (Doze
+  throttles the tick thread even for FGS processes; the 2 s monitor re-acquires
+  30 s slices), `START_STICKY`, and a live session count in the ongoing
+  notification via the new `BotSessions.liveCount()`.
+- **Popup** (new `OverlayService`): `TYPE_APPLICATION_OVERLAY` +
+  `FLAG_NOT_FOCUSABLE` panel, draggable by its title, collapse/close in the
+  header, bot rows with live status (mirrors `MainActivity.botStatusText`'s
+  short form), tap a row for Connect/Stop (same worker + service-gate path as
+  the activity) or Open app. Polls the vault on `LicenseRuntime.executor`
+  every 2 s and rebuilds rows only when the signature changes. Toggled from
+  the Bots screen card; missing permission routes to
+  `ACTION_MANAGE_OVERLAY_PERMISSION`. Started from the foreground activity
+  only — it does not relaunch itself after process death (v1 limit).
+- **GTPS** (Android = PC behaviour): per-bot `serverOverride` now flows
+  vault → bot form → JNI `nativeStart` → `BotConfig.serverOverride` →
+  `BotConnection`'s existing endpoint override (retail handshake, then ENet
+  to the override host:port; port 0 keeps the handshake's). The mobile
+  `desktop/` snapshot already had all of the engine side. Not covered, same
+  as Mori 2.1.0: per-bot protocol/game-version/fhash (Mori made those globally
+  configurable via its `.cache/config.json` in `setup.rs`) and GTPS servers
+  running their own dashboard/`server_data`. Those are the next pass.
+- Verified by building both shapes on 2026-12-13: default
+  `:app:assembleDebug` and `-PzephyrLoginProbe=true -PzephyrFullBotProbe=true`
+  (the bridge relinked; `libzephyr_login_bridge.so` inside the APK), then
+  runtime-checked on the x86_64 API 28 emulator over ADB: launch, overlay
+  panel over the launcher (expand/collapse, bot rows), and — with the new
+  `-PzephyrAbi=x86_64` probe build against vcpkg `x64-android` deps — the
+  full bot engine path live (Connect reaches the license gate; the default
+  build's "bot engine unavailable" is just the probe flags being off). No
+  real account login was attempted.
+- **License parity (2026-12-13)**: `restore()` now mirrors desktop — a
+  locally verified envelope authorizes immediately, unreachable server =
+  offline grace with a 7-day monotonic cutoff (lock without erasing),
+  refusal = forget. The native heartbeat no longer deactivates on
+  unreachable (coordinator owns the grace clock via an injected clock), and
+  the server's refusal message flows native → `Failed.detail` → Settings UI
+  (captured before `forget()`, which clears it). Coordinator self-test
+  updated and passing; on the emulator the stored envelope restores into
+  "Active; offline grace" and a fake code shows the server's own
+  "that license code was not found (unknown)".
+- **Google exchange, Console/Settings polish, Discord RPC (2026-12-13)**:
+  `nativeExchangeGoogleRedirect` rewritten on the desktop-measured shapes —
+  seller/macOS checktoken first, legacy shape second, then token candidates
+  extracted from the login-choice HTML reply (the endpoint now answers HTML,
+  not JSON, for the legacy claim), then the redirect token itself (engine
+  refreshes it at login). Verified on the emulator: dashboard fetch opens
+  the real Google account chooser; a simulated grow:// redirect exercises
+  the fallback and the engine's HTML-reply refusal is legible in Console.
+  Console rows collapse padded space runs and tint by severity; Jump is a
+  floating pill. Settings gained a Discord Rich Presence card (bot-token
+  gateway; token only in the encrypted vault) with live-count activity from
+  the foreground service. Automation: Auto Buy Pack and Place & Break
+  (grid picker + delay sliders) wired vault → JNI → live config/preset.
+  Still blocked on an engine sync pass: Auto Wear and the PnB punch/place
+  split (mobile `desktop/` snapshot predates both), plus the remaining
+  automation cards (Dirt Farm, Factory, Geiger, Cook, Fish, Malady, Clear
+  World, Spam, Ghost, Surgery) whose tasks already link but have no forms.
+
 ## 2026-11-28: Global Banwave Monitor (client side)
 
 One telemetry collector per *process*, not per bot, plus a conservative

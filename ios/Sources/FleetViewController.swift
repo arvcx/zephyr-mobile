@@ -3,7 +3,7 @@ import UIKit
 /// Bots and fleet list. Reads the encrypted vault; login and automation are
 /// not connected on iOS yet, and the page says so rather than pretending.
 final class BotsViewController: PageViewController {
-    init(palette: Palette) { super.init(palette: palette) }
+    override init(palette: Palette) { super.init(palette: palette) }
 
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
@@ -29,7 +29,7 @@ final class BotsViewController: PageViewController {
 
 /// SOCKS5 proxy list, encrypted on device. Testing is not connected on iOS yet.
 final class ProxyViewController: PageViewController {
-    init(palette: Palette) { super.init(palette: palette) }
+    override init(palette: Palette) { super.init(palette: palette) }
 
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
@@ -56,7 +56,7 @@ final class ProxyViewController: PageViewController {
 /// Item database search. The bundled catalogue is a desktop asset; iOS states
 /// the gap instead of showing an empty result list.
 final class DatabaseViewController: PageViewController {
-    init(palette: Palette) { super.init(palette: palette) }
+    override init(palette: Palette) { super.init(palette: palette) }
 
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")

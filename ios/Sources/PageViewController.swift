@@ -23,7 +23,7 @@ class PageViewController: UIViewController {
         scrollView.showsVerticalScrollIndicator = false
         stack.translatesAutoresizingMaskIntoConstraints = false
         stack.axis = .vertical
-        stack.spacing = 12
+        stack.spacing = 10
         scrollView.addSubview(stack)
         view.addSubview(scrollView)
         NSLayoutConstraint.activate([
@@ -37,7 +37,7 @@ class PageViewController: UIViewController {
             stack.trailingAnchor.constraint(equalTo: scrollView.contentLayoutGuide.trailingAnchor),
             stack.widthAnchor.constraint(equalTo: scrollView.frameLayoutGuide.widthAnchor),
         ])
-        titleLabel.font = .systemFont(ofSize: 28, weight: .bold)
+        titleLabel.font = .systemFont(ofSize: 26, weight: .bold)
         titleLabel.textColor = palette.foreground
         subtitleLabel.font = .systemFont(ofSize: 14)
         subtitleLabel.textColor = palette.muted
@@ -55,10 +55,10 @@ class PageViewController: UIViewController {
         card.axis = .vertical
         card.spacing = 8
         card.translatesAutoresizingMaskIntoConstraints = false
-        card.layoutMargins = UIEdgeInsets(top: 18, left: 18, bottom: 18, right: 18)
+        card.layoutMargins = UIEdgeInsets(top: 16, left: 16, bottom: 16, right: 16)
         card.isLayoutMarginsRelativeArrangement = true
         card.backgroundColor = palette.surface
-        card.layer.cornerRadius = 18
+        card.layer.cornerRadius = 16
         card.layer.borderWidth = 1
         card.layer.borderColor = palette.border.cgColor
         return card

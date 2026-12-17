@@ -21,9 +21,14 @@ void stopTask(const TaskPtr& task, Bot& owner) noexcept {
 AutomationManager::~AutomationManager() { cancelAll(); }
 
 std::string_view AutomationManager::disabledReason(std::string_view name) noexcept {
-    if(name=="auto-ghost") return "Ghost Hunt is temporarily disabled pending verification.";
+    // Auto Surgery and Ghost Hunt are re-enabled after the live defects found on
+    // 2026-12-10 were fixed (tool labels carry the "Surgical " item prefix; the
+    // ghost controller now walks into punch reach instead of firing at nothing,
+    // does not drop a reachable target on the first 30 s timer, and re-walks to
+    // the armed jar instead of quitting on a one-tile position echo).
+    // Auto Crime stays held back: only one recorded defeat exists and the villain
+    // deck model is not established, so the card policy cannot be verified.
     if(name=="auto-crime") return "Auto Crime is temporarily disabled pending verification.";
-    if(name=="auto-surgery") return "Auto Surgery is temporarily disabled pending verification.";
     return {};
 }
 
