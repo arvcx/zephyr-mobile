@@ -41,7 +41,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: zephyr-android-debug
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          # The debug build splits per ABI and also emits a universal APK
+          # (app/build.gradle); there is no single app-debug.apk any more.
+          path: android/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
 
   ios:
