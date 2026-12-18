@@ -1,4 +1,4 @@
-﻿name: Build mobile artifacts
+﻿name: Build iOS IPA
 
 on:
   push:
@@ -7,47 +7,8 @@ on:
   workflow_dispatch:
 
 jobs:
-  android:
-    name: Android APK
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-
-      - uses: android-actions/setup-android@v3
-        with:
-          packages: ''
-          accept-android-sdk-licenses: true
-
-      - name: Install SDK packages
-        run: |
-          sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
-
-      - name: Assemble debug APK
-        working-directory: android
-        run: |
-          # Plain build: protocol self-check only. The full bot engine lives
-          # behind -PzephyrLoginProbe/-PzephyrFullBotProbe and needs an
-          # Android OpenSSL/Lua tree, which is a local/nightly job, not this
-          # one; see ANDROID-PORT.md.
-          chmod +x gradlew
-          ./gradlew --no-daemon :app:assembleDebug
-
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: zephyr-android-debug
-          # The debug build splits per ABI and also emits a universal APK
-          # (app/build.gradle); there is no single app-debug.apk any more.
-          path: android/app/build/outputs/apk/debug/*.apk
-          if-no-files-found: error
-
   ios:
-    name: iOS IPA (unsigned, TrollStore-ready)
+    name: iOS IPA (unsigned)
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4

@@ -147,7 +147,7 @@ final class VaultStore {
         guard proxyIDs.count == data.proxies.count else { throw VaultError.corrupt }
         if let license = data.license {
             guard !license.code.trimmingCharacters(in: .whitespaces).isEmpty, license.code.count <= 256,
-                  license.serverUrl.hasPrefix("https://"), license.serverUrl.count <= 2048,
+                  (license.serverUrl.hasPrefix("https://") || license.serverUrl.hasPrefix("http://")), license.serverUrl.count <= 2048,
                   !license.envelope.trimmingCharacters(in: .whitespaces).isEmpty,
                   license.envelope.count <= 131072 else { throw VaultError.corrupt }
         }

@@ -1,37 +1,5 @@
+import SwiftUI
 import UIKit
-
-/// Eight navigation destinations, matching the desktop page list in
-/// android/app/src/main/java/com/zephyr/mobile/MainActivity.kt and the
-/// desktop top navigation. Order and titles are the parity contract.
-enum Page: Int, CaseIterable {
-    case bots, list, executor, console, world, proxy, database, settings
-
-    var title: String {
-        switch self {
-        case .bots: return "Bots"
-        case .list: return "List"
-        case .executor: return "Executor"
-        case .console: return "Console"
-        case .world: return "World"
-        case .proxy: return "Proxy"
-        case .database: return "Database"
-        case .settings: return "Settings"
-        }
-    }
-
-    var subtitle: String {
-        switch self {
-        case .bots: return "Manage your fleet"
-        case .list: return "Fleet overview"
-        case .executor: return "Lua scripting"
-        case .console: return "Events and messages"
-        case .world: return "World viewer"
-        case .proxy: return "SOCKS5 connections"
-        case .database: return "Items and game data"
-        case .settings: return "Make Zephyr yours"
-        }
-    }
-}
 
 /// Six appearance presets, the same set the desktop client and the Android
 /// shell expose. Colours are resolved by Theme.palette(for:).
@@ -52,6 +20,15 @@ struct Palette {
     let muted: UIColor
     let border: UIColor
     let light: Bool
+}
+
+extension Palette {
+    var accentTint: Color { Color(uiColor: accent) }
+    var bg: Color { Color(uiColor: background) }
+    var card: Color { Color(uiColor: surface) }
+    var ink: Color { Color(uiColor: foreground) }
+    var quiet: Color { Color(uiColor: muted) }
+    var line: Color { Color(uiColor: border) }
 }
 
 enum Theme {
@@ -92,5 +69,12 @@ enum Theme {
                 muted: UIColor(red: 0.627, green: 0.655, blue: 0.706, alpha: 1),
                 border: UIColor(red: 0.188, green: 0.204, blue: 0.239, alpha: 1),
                 light: light)
+    }
+}
+
+extension View {
+    /// A native grouped list/form on the active palette's own background.
+    func zephyrList(_ palette: Palette) -> some View {
+        self.scrollContentBackground(.hidden).background(palette.bg)
     }
 }
