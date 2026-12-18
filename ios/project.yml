@@ -10,9 +10,10 @@ targets:
     platform: iOS
     sources:
       - Sources
-    resources:
-      - Resources/items.dat
-      - Resources/Assets.xcassets
+      - path: Resources/items.dat
+        buildPhase: resources
+      - path: Resources/Assets.xcassets
+        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.arvcx.zephyr
