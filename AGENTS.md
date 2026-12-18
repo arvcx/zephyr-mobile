@@ -1,5 +1,51 @@
 # AGENTS.md
 
+## 2026-12-18 (b) (mobile): iOS app rewritten in SwiftUI with real features; CI builds only the unsigned IPA
+
+The owner installed the previous iOS shell and called it ugly with no features.
+The UIKit shell (6 controllers) is replaced with a SwiftUI app of five tabs:
+
+- **Bots** — vault CRUD (add/edit/delete, GrowID/ltoken, proxy route,
+  Auto Collect + range 1–25, ignore gems/essences). Credentials stay in the
+  encrypted `VaultStore` (same file format as Android; the `serverUrl`
+  validation now accepts `http://` too, matching Android and the default
+  `http://13.55.183.221` server).
+- **Proxy** — SOCKS5 CRUD + a TCP reachability probe via `Network`
+  (`ProxyTester`, 5 s timeout). Deleting a proxy clears bots that referenced it
+  (otherwise the vault's own validation fails the next save).
+- **Database** — bundled retail `items.dat` (v26, 16 304 records, 5.67 MB,
+  copied from `android/app/src/main/assets/items.dat` into
+  `ios/Resources/items.dat`) parsed on-device by `ItemCatalog` (same record
+  layout as desktop `ItemDatabase.cpp`, cursor verified with a Python mirror);
+  search by name substring or ID/prefix, capped at 200 rows.
+- **Console** — in-memory app event log (`AppModel.appendLog`, 500 cap).
+- **Settings** — live six themes (`AppModel.themeName` drives the palette and
+  `.preferredColorScheme`; persisted in UserDefaults under `zephyr.ios.theme`),
+  license activation via `URLSession` `POST {server}/v1/activate?discord_approval=request`
+  with `{code, machine_id, client}` (`LicenseService`; machine id =
+  SHA-256("ios.vendor_id=<keychain uuid>;|sylphie.machineid.v1") prefix 32 hex),
+  payload details decoded from the stored envelope, sign out, about.
+- `AppModel` is the single source of truth; every mutation persists through
+  `VaultStore.shared` immediately.
+- **App icon**: `ios/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png`
+  (from `desktop/assets/Organic White Z Logo on Charcoal Circle.png`), Info.plist
+  gets `CFBundleIconName`, `CFBundleDisplayName`, version 1.1.0 (2), and
+  `NSAppTransportSecurity.NSAllowsArbitraryLoads` (the license server is plain
+  HTTP).
+- **xcodegen gotcha**: a top-level `resources:` list on the target is ignored;
+  resources must be `sources:` entries with `buildPhase: resources`
+  (`Resources/items.dat`, `Resources/Assets.xcassets`). The first CI build after
+  the rewrite succeeded but shipped no `items.dat`/`Assets.car` until this was
+  fixed — always inspect the IPA, not just the job colour.
+- **CI is iOS-only now** (owner's request: no APK artifact from GitHub). The
+  workflow is `Build iOS IPA` with one `ios` job on `macos-latest`, unsigned
+  archive -> `Payload` zip -> artifact `zephyr-ios-unsigned`.
+- Verified: run `50240680793` green; downloaded IPA contains
+  `Payload/Zephyr.app/{Zephyr, items.dat, Assets.car, AppIcon*.png, Info.plist}`
+  with the expected plist values. A fake-code POST to the live license server
+  returned the expected `{"ok":false,"reason":"unknown","message":"..."}` shape.
+  No device install this session (owner signs and installs).
+
 ## 2026-12-18 (mobile): iOS Swift build fixed, unsigned IPA artifact confirmed, compact Android/iOS shell
 
 - **iOS CI was red for six runs**: `FleetViewController.swift` (3 classes) and

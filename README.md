@@ -41,12 +41,12 @@ takes `OPENSSL_ANDROID_ROOT` for that.
 
 ## iOS
 
-`ios/` holds the UIKit portrait shell, the CMake export that compiles the same
-protocol/network sources, and the license/vault rules mirrored from Android.
-An `.ipa` needs a Mac with Xcode and an Apple Developer signing identity; the
-CI workflow builds an unsigned IPA on a macOS runner every push to `main`
-(artifact `zephyr-ios-unsigned`) so it can be self-signed with any certificate.
-No signing material belongs in this repository.
+`ios/` holds a SwiftUI app (iOS 16+) sharing the Android vault format: bots and
+proxies CRUD, a bundled `items.dat` search, app console, live themes and
+license activation. An `.ipa` needs a Mac with Xcode and an Apple Developer
+signing identity; the CI workflow builds an unsigned IPA on a macOS runner
+every push to `main` (artifact `zephyr-ios-unsigned`) so it can be self-signed
+with any certificate. No signing material belongs in this repository.
 
 ## Verification
 

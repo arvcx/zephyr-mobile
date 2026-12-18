@@ -65,12 +65,26 @@ extended to export with `method=enterprise` or `method=ad-hoc` instead of
 
 ## What the iOS app currently is
 
-The iOS front end is a **shell**, not a full port yet. It has the eight
-navigation destinations, six appearance themes, and an encrypted vault that
-mirrors the Android rules. The engine bridge (login, bot engine, automation,
-world rendering) is not ported to iOS; those pages state the gap honestly
-instead of showing empty success screens. The Android app is the feature-parity
-reference.
+A SwiftUI app (iOS 16+) with five tabs:
+
+- **Bots** — full vault CRUD: add/edit/delete bots, GrowID or ltoken login,
+  password/ltoken in the encrypted vault, per-bot proxy route, Auto Collect
+  toggle, collect range 1–25, ignore gems/essences.
+- **Proxy** — SOCKS5 proxy list CRUD with a TCP reachability test
+  (`NWConnection`), passwords stored in the vault.
+- **Database** — the bundled retail `items.dat` (16 304 records, v26) parsed
+  on device; search by item name or exact/prefix ID.
+- **Console** — the app event log (vault saves, proxy tests, license
+  activation).
+- **Settings** — six live themes (the whole app re-tints immediately, persisted
+  in UserDefaults), license activation against the default license server
+  (`POST /v1/activate?discord_approval=request`, machine id from a
+  Keychain-persisted UUID, 32-hex SHA-256 like the other clients), decoded
+  payload details, sign out, about.
+
+The C++ engine bridge (bot login, automation, world rendering, Lua) is still
+not ported to iOS; the app is a native management client over the same
+encrypted vault format. The Android app remains the engine-parity reference.
 
 ## Build the Android APK instead
 
